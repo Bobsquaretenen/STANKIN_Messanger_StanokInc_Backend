@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 15ZN59rQBpvf9wvZgTnCKoq3es1XcrSogpwahBDcCF1UIgbjhaXHdbpN5sJkdZ5
+\restrict To13YRioSpbK9mZMfOs45J1vDt0GABrEytKWqsS1UdgTVyDBnNr7ZPxfpXSa8US
 
 -- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
 -- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
@@ -13,48 +13,84 @@ SET idle_in_transaction_session_timeout = 0;
 SET transaction_timeout = 0;
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
--- noinspection SqlResolve
 SELECT pg_catalog.set_config('search_path', '', false);
 SET check_function_bodies = false;
 SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+--
+-- Name: chat; Type: SCHEMA; Schema: -; Owner: postgres
+--
+
+CREATE SCHEMA chat;
+
+
+ALTER SCHEMA chat OWNER TO postgres;
+
+--
+-- Name: identity; Type: SCHEMA; Schema: -; Owner: postgres
+--
+
+CREATE SCHEMA identity;
+
+
+ALTER SCHEMA identity OWNER TO postgres;
+
+--
+-- Name: public; Type: SCHEMA; Schema: -; Owner: stankin
+--
+
+-- *not* creating schema, since initdb creates it
+
+
+ALTER SCHEMA public OWNER TO stankin;
+
+--
+-- Name: storage; Type: SCHEMA; Schema: -; Owner: postgres
+--
+
+CREATE SCHEMA storage;
+
+
+ALTER SCHEMA storage OWNER TO postgres;
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
 
 --
--- Name: chat_members; Type: TABLE; Schema: public; Owner: postgres
+-- Name: chat_members; Type: TABLE; Schema: chat; Owner: postgres
 --
 
-CREATE TABLE public.chat_members (
+CREATE TABLE chat.chat_members (
     id_user integer NOT NULL,
     id_chat integer NOT NULL
 );
 
 
-ALTER TABLE public.chat_members OWNER TO postgres;
+ALTER TABLE chat.chat_members OWNER TO postgres;
 
 --
--- Name: group_chat; Type: TABLE; Schema: public; Owner: postgres
+-- Name: group_chat; Type: TABLE; Schema: chat; Owner: postgres
 --
 
-CREATE TABLE public.group_chat (
+CREATE TABLE chat.group_chat (
     id_chat integer NOT NULL,
     title character varying(30) NOT NULL,
     id_owner integer NOT NULL,
-    rules text
+    rules text,
+    is_open boolean
 );
 
 
-ALTER TABLE public.group_chat OWNER TO postgres;
+ALTER TABLE chat.group_chat OWNER TO postgres;
 
 --
--- Name: group_chat_id_chat_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+-- Name: group_chat_id_chat_seq; Type: SEQUENCE; Schema: chat; Owner: postgres
 --
 
-CREATE SEQUENCE public.group_chat_id_chat_seq
+CREATE SEQUENCE chat.group_chat_id_chat_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -63,20 +99,20 @@ CREATE SEQUENCE public.group_chat_id_chat_seq
     CACHE 1;
 
 
-ALTER SEQUENCE public.group_chat_id_chat_seq OWNER TO postgres;
+ALTER SEQUENCE chat.group_chat_id_chat_seq OWNER TO postgres;
 
 --
--- Name: group_chat_id_chat_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+-- Name: group_chat_id_chat_seq; Type: SEQUENCE OWNED BY; Schema: chat; Owner: postgres
 --
 
-ALTER SEQUENCE public.group_chat_id_chat_seq OWNED BY public.group_chat.id_chat;
+ALTER SEQUENCE chat.group_chat_id_chat_seq OWNED BY chat.group_chat.id_chat;
 
 
 --
--- Name: message; Type: TABLE; Schema: public; Owner: postgres
+-- Name: message; Type: TABLE; Schema: chat; Owner: postgres
 --
 
-CREATE TABLE public.message (
+CREATE TABLE chat.message (
     id_message integer NOT NULL,
     id_chat integer NOT NULL,
     id_user integer NOT NULL,
@@ -85,13 +121,27 @@ CREATE TABLE public.message (
 );
 
 
-ALTER TABLE public.message OWNER TO postgres;
+ALTER TABLE chat.message OWNER TO postgres;
 
 --
--- Name: message_id_message_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+-- Name: message_attachments; Type: TABLE; Schema: chat; Owner: postgres
 --
 
-CREATE SEQUENCE public.message_id_message_seq
+CREATE TABLE chat.message_attachments (
+    id_message integer NOT NULL,
+    id_file integer NOT NULL,
+    attachment_type character varying(20) DEFAULT 'file'::character varying NOT NULL,
+    CONSTRAINT chk_attachment_type CHECK (((attachment_type)::text = ANY ((ARRAY['file'::character varying, 'image'::character varying, 'video'::character varying, 'audio'::character varying, 'voice'::character varying, 'sticker'::character varying, 'gif'::character varying])::text[])))
+);
+
+
+ALTER TABLE chat.message_attachments OWNER TO postgres;
+
+--
+-- Name: message_id_message_seq; Type: SEQUENCE; Schema: chat; Owner: postgres
+--
+
+CREATE SEQUENCE chat.message_id_message_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -100,20 +150,33 @@ CREATE SEQUENCE public.message_id_message_seq
     CACHE 1;
 
 
-ALTER SEQUENCE public.message_id_message_seq OWNER TO postgres;
+ALTER SEQUENCE chat.message_id_message_seq OWNER TO postgres;
 
 --
--- Name: message_id_message_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+-- Name: message_id_message_seq; Type: SEQUENCE OWNED BY; Schema: chat; Owner: postgres
 --
 
-ALTER SEQUENCE public.message_id_message_seq OWNED BY public.message.id_message;
+ALTER SEQUENCE chat.message_id_message_seq OWNED BY chat.message.id_message;
 
 
 --
--- Name: users; Type: TABLE; Schema: public; Owner: postgres
+-- Name: message_reads; Type: TABLE; Schema: chat; Owner: postgres
 --
 
-CREATE TABLE public.users (
+CREATE TABLE chat.message_reads (
+    id_message integer NOT NULL,
+    id_user integer NOT NULL,
+    read_at timestamp without time zone DEFAULT now()
+);
+
+
+ALTER TABLE chat.message_reads OWNER TO postgres;
+
+--
+-- Name: users; Type: TABLE; Schema: identity; Owner: postgres
+--
+
+CREATE TABLE identity.users (
     id_user integer NOT NULL,
     login character varying(20) NOT NULL,
     password_hash text NOT NULL,
@@ -126,13 +189,13 @@ CREATE TABLE public.users (
 );
 
 
-ALTER TABLE public.users OWNER TO postgres;
+ALTER TABLE identity.users OWNER TO postgres;
 
 --
--- Name: users_id_user_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+-- Name: users_id_user_seq; Type: SEQUENCE; Schema: identity; Owner: postgres
 --
 
-CREATE SEQUENCE public.users_id_user_seq
+CREATE SEQUENCE identity.users_id_user_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -141,172 +204,329 @@ CREATE SEQUENCE public.users_id_user_seq
     CACHE 1;
 
 
-ALTER SEQUENCE public.users_id_user_seq OWNER TO postgres;
+ALTER SEQUENCE identity.users_id_user_seq OWNER TO postgres;
 
 --
--- Name: users_id_user_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+-- Name: users_id_user_seq; Type: SEQUENCE OWNED BY; Schema: identity; Owner: postgres
 --
 
-ALTER SEQUENCE public.users_id_user_seq OWNED BY public.users.id_user;
-
-
---
--- Name: group_chat id_chat; Type: DEFAULT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.group_chat ALTER COLUMN id_chat SET DEFAULT nextval('public.group_chat_id_chat_seq'::regclass);
+ALTER SEQUENCE identity.users_id_user_seq OWNED BY identity.users.id_user;
 
 
 --
--- Name: message id_message; Type: DEFAULT; Schema: public; Owner: postgres
+-- Name: files; Type: TABLE; Schema: storage; Owner: postgres
 --
 
-ALTER TABLE ONLY public.message ALTER COLUMN id_message SET DEFAULT nextval('public.message_id_message_seq'::regclass);
+CREATE TABLE storage.files (
+    id_file bigint NOT NULL,
+    id_user_uploader integer NOT NULL,
+    file_path text NOT NULL,
+    file_name text NOT NULL,
+    mime_type character varying(100) NOT NULL,
+    file_size bigint NOT NULL,
+    duration_sec integer,
+    created_at timestamp without time zone DEFAULT now()
+);
 
 
---
--- Name: users id_user; Type: DEFAULT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.users ALTER COLUMN id_user SET DEFAULT nextval('public.users_id_user_seq'::regclass);
-
-
---
--- Data for Name: chat_members; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
-COPY public.chat_members (id_user, id_chat) FROM stdin;
-\.
-
+ALTER TABLE storage.files OWNER TO postgres;
 
 --
--- Data for Name: group_chat; Type: TABLE DATA; Schema: public; Owner: postgres
+-- Name: files_id_file_seq; Type: SEQUENCE; Schema: storage; Owner: postgres
 --
 
-COPY public.group_chat (id_chat, title, id_owner, rules) FROM stdin;
-\.
+CREATE SEQUENCE storage.files_id_file_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
 
 
---
--- Data for Name: message; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
-COPY public.message (id_message, id_chat, id_user, dispatch_time, info) FROM stdin;
-\.
-
+ALTER SEQUENCE storage.files_id_file_seq OWNER TO postgres;
 
 --
--- Data for Name: users; Type: TABLE DATA; Schema: public; Owner: postgres
+-- Name: files_id_file_seq; Type: SEQUENCE OWNED BY; Schema: storage; Owner: postgres
 --
 
-COPY public.users (id_user, login, password_hash, full_name, study_group, role) FROM stdin;
-\.
+ALTER SEQUENCE storage.files_id_file_seq OWNED BY storage.files.id_file;
 
 
 --
--- Name: group_chat_id_chat_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
+-- Name: group_chat id_chat; Type: DEFAULT; Schema: chat; Owner: postgres
 --
 
-SELECT pg_catalog.setval('public.group_chat_id_chat_seq', 1, true);
-
-
---
--- Name: message_id_message_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
---
-
-SELECT pg_catalog.setval('public.message_id_message_seq', 1, false);
+ALTER TABLE ONLY chat.group_chat ALTER COLUMN id_chat SET DEFAULT nextval('chat.group_chat_id_chat_seq'::regclass);
 
 
 --
--- Name: users_id_user_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
+-- Name: message id_message; Type: DEFAULT; Schema: chat; Owner: postgres
 --
 
-SELECT pg_catalog.setval('public.users_id_user_seq', 13, true);
+ALTER TABLE ONLY chat.message ALTER COLUMN id_message SET DEFAULT nextval('chat.message_id_message_seq'::regclass);
 
 
 --
--- Name: chat_members chat_members_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+-- Name: users id_user; Type: DEFAULT; Schema: identity; Owner: postgres
 --
 
-ALTER TABLE ONLY public.chat_members
+ALTER TABLE ONLY identity.users ALTER COLUMN id_user SET DEFAULT nextval('identity.users_id_user_seq'::regclass);
+
+
+--
+-- Name: files id_file; Type: DEFAULT; Schema: storage; Owner: postgres
+--
+
+ALTER TABLE ONLY storage.files ALTER COLUMN id_file SET DEFAULT nextval('storage.files_id_file_seq'::regclass);
+
+
+--
+-- Name: chat_members chat_members_pkey; Type: CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.chat_members
     ADD CONSTRAINT chat_members_pkey PRIMARY KEY (id_user, id_chat);
 
 
 --
--- Name: group_chat group_chat_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+-- Name: group_chat group_chat_pkey; Type: CONSTRAINT; Schema: chat; Owner: postgres
 --
 
-ALTER TABLE ONLY public.group_chat
+ALTER TABLE ONLY chat.group_chat
     ADD CONSTRAINT group_chat_pkey PRIMARY KEY (id_chat);
 
 
 --
--- Name: message message_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+-- Name: message_attachments message_attachments_pkey; Type: CONSTRAINT; Schema: chat; Owner: postgres
 --
 
-ALTER TABLE ONLY public.message
+ALTER TABLE ONLY chat.message_attachments
+    ADD CONSTRAINT message_attachments_pkey PRIMARY KEY (id_message, id_file);
+
+
+--
+-- Name: message message_pkey; Type: CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.message
     ADD CONSTRAINT message_pkey PRIMARY KEY (id_message);
 
 
 --
--- Name: users users_login_key; Type: CONSTRAINT; Schema: public; Owner: postgres
+-- Name: message_reads message_reads_pkey; Type: CONSTRAINT; Schema: chat; Owner: postgres
 --
 
-ALTER TABLE ONLY public.users
+ALTER TABLE ONLY chat.message_reads
+    ADD CONSTRAINT message_reads_pkey PRIMARY KEY (id_message, id_user);
+
+
+--
+-- Name: users users_login_key; Type: CONSTRAINT; Schema: identity; Owner: postgres
+--
+
+ALTER TABLE ONLY identity.users
     ADD CONSTRAINT users_login_key UNIQUE (login);
 
 
 --
--- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+-- Name: users users_pkey; Type: CONSTRAINT; Schema: identity; Owner: postgres
 --
 
-ALTER TABLE ONLY public.users
+ALTER TABLE ONLY identity.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id_user);
 
 
 --
--- Name: chat_members chat_members_id_chat_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+-- Name: files files_file_name_key; Type: CONSTRAINT; Schema: storage; Owner: postgres
 --
 
-ALTER TABLE ONLY public.chat_members
-    ADD CONSTRAINT chat_members_id_chat_fkey FOREIGN KEY (id_chat) REFERENCES public.group_chat(id_chat);
-
-
---
--- Name: chat_members chat_members_id_user_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.chat_members
-    ADD CONSTRAINT chat_members_id_user_fkey FOREIGN KEY (id_user) REFERENCES public.users(id_user);
+ALTER TABLE ONLY storage.files
+    ADD CONSTRAINT files_file_name_key UNIQUE (file_name);
 
 
 --
--- Name: group_chat group_chat_id_owner_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+-- Name: files files_file_path_key; Type: CONSTRAINT; Schema: storage; Owner: postgres
 --
 
-ALTER TABLE ONLY public.group_chat
-    ADD CONSTRAINT group_chat_id_owner_fkey FOREIGN KEY (id_owner) REFERENCES public.users(id_user);
-
-
---
--- Name: message message_id_chat_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.message
-    ADD CONSTRAINT message_id_chat_fkey FOREIGN KEY (id_chat) REFERENCES public.group_chat(id_chat);
+ALTER TABLE ONLY storage.files
+    ADD CONSTRAINT files_file_path_key UNIQUE (file_path);
 
 
 --
--- Name: message message_id_user_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+-- Name: files files_pkey; Type: CONSTRAINT; Schema: storage; Owner: postgres
 --
 
-ALTER TABLE ONLY public.message
-    ADD CONSTRAINT message_id_user_fkey FOREIGN KEY (id_user) REFERENCES public.users(id_user);
+ALTER TABLE ONLY storage.files
+    ADD CONSTRAINT files_pkey PRIMARY KEY (id_file);
+
+
+--
+-- Name: idx_attachments_file; Type: INDEX; Schema: chat; Owner: postgres
+--
+
+CREATE INDEX idx_attachments_file ON chat.message_attachments USING btree (id_file);
+
+
+--
+-- Name: idx_attachments_message; Type: INDEX; Schema: chat; Owner: postgres
+--
+
+CREATE INDEX idx_attachments_message ON chat.message_attachments USING btree (id_message);
+
+
+--
+-- Name: chat_members chat_members_id_chat_fkey; Type: FK CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.chat_members
+    ADD CONSTRAINT chat_members_id_chat_fkey FOREIGN KEY (id_chat) REFERENCES chat.group_chat(id_chat);
+
+
+--
+-- Name: chat_members chat_members_id_user_fkey; Type: FK CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.chat_members
+    ADD CONSTRAINT chat_members_id_user_fkey FOREIGN KEY (id_user) REFERENCES identity.users(id_user);
+
+
+--
+-- Name: group_chat group_chat_id_owner_fkey; Type: FK CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.group_chat
+    ADD CONSTRAINT group_chat_id_owner_fkey FOREIGN KEY (id_owner) REFERENCES identity.users(id_user);
+
+
+--
+-- Name: message_attachments message_attachments_id_file_fkey; Type: FK CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.message_attachments
+    ADD CONSTRAINT message_attachments_id_file_fkey FOREIGN KEY (id_file) REFERENCES storage.files(id_file) ON DELETE CASCADE;
+
+
+--
+-- Name: message_attachments message_attachments_id_message_fkey; Type: FK CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.message_attachments
+    ADD CONSTRAINT message_attachments_id_message_fkey FOREIGN KEY (id_message) REFERENCES chat.message(id_message) ON DELETE CASCADE;
+
+
+--
+-- Name: message message_id_chat_fkey; Type: FK CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.message
+    ADD CONSTRAINT message_id_chat_fkey FOREIGN KEY (id_chat) REFERENCES chat.group_chat(id_chat);
+
+
+--
+-- Name: message message_id_user_fkey; Type: FK CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.message
+    ADD CONSTRAINT message_id_user_fkey FOREIGN KEY (id_user) REFERENCES identity.users(id_user);
+
+
+--
+-- Name: message_reads message_reads_id_message_fkey; Type: FK CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.message_reads
+    ADD CONSTRAINT message_reads_id_message_fkey FOREIGN KEY (id_message) REFERENCES chat.message(id_message) ON DELETE CASCADE;
+
+
+--
+-- Name: message_reads message_reads_id_user_fkey; Type: FK CONSTRAINT; Schema: chat; Owner: postgres
+--
+
+ALTER TABLE ONLY chat.message_reads
+    ADD CONSTRAINT message_reads_id_user_fkey FOREIGN KEY (id_user) REFERENCES identity.users(id_user) ON DELETE CASCADE;
+
+
+--
+-- Name: files files_id_user_uploader_fkey; Type: FK CONSTRAINT; Schema: storage; Owner: postgres
+--
+
+ALTER TABLE ONLY storage.files
+    ADD CONSTRAINT files_id_user_uploader_fkey FOREIGN KEY (id_user_uploader) REFERENCES identity.users(id_user) ON DELETE SET NULL;
+
+
+--
+-- Name: TABLE chat_members; Type: ACL; Schema: chat; Owner: postgres
+--
+
+GRANT ALL ON TABLE chat.chat_members TO stankin;
+
+
+--
+-- Name: TABLE group_chat; Type: ACL; Schema: chat; Owner: postgres
+--
+
+GRANT ALL ON TABLE chat.group_chat TO stankin;
+
+
+--
+-- Name: SEQUENCE group_chat_id_chat_seq; Type: ACL; Schema: chat; Owner: postgres
+--
+
+GRANT ALL ON SEQUENCE chat.group_chat_id_chat_seq TO stankin;
+
+
+--
+-- Name: TABLE message; Type: ACL; Schema: chat; Owner: postgres
+--
+
+GRANT ALL ON TABLE chat.message TO stankin;
+
+
+--
+-- Name: SEQUENCE message_id_message_seq; Type: ACL; Schema: chat; Owner: postgres
+--
+
+GRANT ALL ON SEQUENCE chat.message_id_message_seq TO stankin;
+
+
+--
+-- Name: TABLE users; Type: ACL; Schema: identity; Owner: postgres
+--
+
+GRANT ALL ON TABLE identity.users TO stankin;
+
+
+--
+-- Name: SEQUENCE users_id_user_seq; Type: ACL; Schema: identity; Owner: postgres
+--
+
+GRANT ALL ON SEQUENCE identity.users_id_user_seq TO stankin;
+
+
+--
+-- Name: DEFAULT PRIVILEGES FOR SEQUENCES; Type: DEFAULT ACL; Schema: public; Owner: postgres
+--
+
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO stankin;
+
+
+--
+-- Name: DEFAULT PRIVILEGES FOR FUNCTIONS; Type: DEFAULT ACL; Schema: public; Owner: postgres
+--
+
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON FUNCTIONS TO stankin;
+
+
+--
+-- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: public; Owner: postgres
+--
+
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO stankin;
 
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 15ZN59rQBpvf9wvZgTnCKoq3es1XcrSogpwahBDcCF1UIgbjhaXHdbpN5sJkdZ5
+\unrestrict To13YRioSpbK9mZMfOs45J1vDt0GABrEytKWqsS1UdgTVyDBnNr7ZPxfpXSa8US
 

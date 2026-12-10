@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict To13YRioSpbK9mZMfOs45J1vDt0GABrEytKWqsS1UdgTVyDBnNr7ZPxfpXSa8US
+\restrict DScf4vCZAbXzb7E8N9lSz7Dfde4ChOdbBYHTJvIxUUG7DChLbWfGuPr5xZwIqSt
 
 -- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
 -- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
@@ -253,6 +253,43 @@ ALTER SEQUENCE storage.files_id_file_seq OWNED BY storage.files.id_file;
 
 
 --
+-- Name: story; Type: TABLE; Schema: storage; Owner: postgres
+--
+
+CREATE TABLE storage.story (
+    id integer NOT NULL,
+    action text NOT NULL,
+    subject text,
+    completed boolean NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+ALTER TABLE storage.story OWNER TO postgres;
+
+--
+-- Name: story_id_seq; Type: SEQUENCE; Schema: storage; Owner: postgres
+--
+
+CREATE SEQUENCE storage.story_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE storage.story_id_seq OWNER TO postgres;
+
+--
+-- Name: story_id_seq; Type: SEQUENCE OWNED BY; Schema: storage; Owner: postgres
+--
+
+ALTER SEQUENCE storage.story_id_seq OWNED BY storage.story.id;
+
+
+--
 -- Name: group_chat id_chat; Type: DEFAULT; Schema: chat; Owner: postgres
 --
 
@@ -278,6 +315,13 @@ ALTER TABLE ONLY identity.users ALTER COLUMN id_user SET DEFAULT nextval('identi
 --
 
 ALTER TABLE ONLY storage.files ALTER COLUMN id_file SET DEFAULT nextval('storage.files_id_file_seq'::regclass);
+
+
+--
+-- Name: story id; Type: DEFAULT; Schema: storage; Owner: postgres
+--
+
+ALTER TABLE ONLY storage.story ALTER COLUMN id SET DEFAULT nextval('storage.story_id_seq'::regclass);
 
 
 --
@@ -358,6 +402,14 @@ ALTER TABLE ONLY storage.files
 
 ALTER TABLE ONLY storage.files
     ADD CONSTRAINT files_pkey PRIMARY KEY (id_file);
+
+
+--
+-- Name: story story_pkey; Type: CONSTRAINT; Schema: storage; Owner: postgres
+--
+
+ALTER TABLE ONLY storage.story
+    ADD CONSTRAINT story_pkey PRIMARY KEY (id);
 
 
 --
@@ -528,5 +580,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES 
 -- PostgreSQL database dump complete
 --
 
-\unrestrict To13YRioSpbK9mZMfOs45J1vDt0GABrEytKWqsS1UdgTVyDBnNr7ZPxfpXSa8US
+\unrestrict DScf4vCZAbXzb7E8N9lSz7Dfde4ChOdbBYHTJvIxUUG7DChLbWfGuPr5xZwIqSt
 

@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Администрирование - СТАНКИН</title>
+    <link rel="stylesheet" href="lib/phosphor/regular/style.css">
+    <link rel="stylesheet" href="lib/phosphor/fill/style.css">
+    <link rel="stylesheet" href="css/tailwind.css?v=3">
+    <link rel="stylesheet" href="css/app.css?v=3">
+    <link rel="icon" type="image/png" href="assets/favicon.png">
+    <link rel="apple-touch-icon" href="assets/favicon.png">
+    <style>
+        body::before {
+            content: '';
+            position: fixed;
+            width: 600px; height: 600px;
+            background: radial-gradient(circle, rgba(255,255,255,0.6) 0%, transparent 70%);
+            top: -100px; right: -100px;
+            border-radius: 50%; pointer-events: none; z-index: 0;
+        }
+        body::after {
+            content: '';
+            position: fixed;
+            width: 500px; height: 500px;
+            background: radial-gradient(circle, rgba(255,255,255,0.4) 0%, transparent 70%);
+            bottom: -100px; left: -100px;
+            border-radius: 50%; pointer-events: none; z-index: 0;
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.72);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.8);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+        }
+        .modal-overlay {
+            background: rgba(15, 23, 42, 0.5);
+            backdrop-filter: blur(2px);
+            display: none;
+        }
+        .modal-overlay.visible { display: flex; }
+    </style>
+</head>
+<body class="font-sans min-h-screen relative overflow-hidden text-text-main
+             bg-[linear-gradient(135deg,#e0e7ff_0%,#f3e8ff_50%,#dbeafe_100%)]">
+
+<header class="relative z-10 glass-panel border-b border-white/50 px-6 py-3 flex justify-between items-center">
+    <div class="flex items-center gap-4">
+        <img src="assets/logo-stankin.png" alt="СТАНКИН" class="h-[50px] w-auto object-contain">
+        <h1 class="text-xl font-semibold text-primary">Администрирование</h1>
+    </div>
+    <div class="flex items-center gap-6 text-sm">
+        <span class="text-gray-600">Добро пожаловать, <strong id="adminDisplayName">admin</strong></span>
+        <div class="flex gap-4 text-primary">
+            <a href="index.html" id="adminLogoutLink" class="hover:underline text-red-500">Выйти</a>
+        </div>
+    </div>
+</header>
+
+<div class="relative z-10 flex h-[calc(100vh-74px)]">
+
+    <aside class="w-72 glass-panel border-r border-white/50 p-4 overflow-y-auto flex flex-col gap-6 shrink-0">
+
+        <div>
+            <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 px-2">Управление</h3>
+            <nav class="flex flex-col gap-1">
+                <button onclick="switchTab('dashboard')" id="btn-dashboard" class="tab-btn active flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors text-left">
+                    <span>Главная</span>
+                </button>
+                <button onclick="switchTab('groups')" id="btn-groups" class="tab-btn flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors text-left">
+                    <span>Учебные группы</span>
+                </button>
+                <button onclick="switchTab('users')" id="btn-users" class="tab-btn flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors text-left">
+                    <span>Преподаватели</span>
+                </button>
+            </nav>
+        </div>
+
+        <div class="flex-1 min-h-0 flex flex-col">
+            <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 px-2">Последние действия</h3>
+            <div id="recent-actions" class="flex flex-col gap-3 text-sm text-gray-600 px-2 overflow-y-auto"></div>
+        </div>
+    </aside>
+
+    <main class="flex-1 p-8 overflow-y-auto relative">
+
+        <!-- Вкладка: Главная -->
+        <div id="tab-dashboard" class="tab-content block">
+            <h2 class="text-2xl font-semibold mb-6">Панель управления</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="glass-panel rounded-[18px] p-6">
+                    <p class="text-sm text-gray-500 mb-1">Всего студентов</p>
+                    <p class="text-3xl font-bold text-primary" id="stat-students">0</p>
+                </div>
+                <div class="glass-panel rounded-[18px] p-6">
+                    <p class="text-sm text-gray-500 mb-1">Учебных чатов / групп</p>
+                    <p class="text-3xl font-bold text-primary"><span id="stat-groups">0</span> <span class="text-base font-normal text-gray-400">/ <span id="stat-study-groups">0</span></span></p>
+                </div>
+                <div class="glass-panel rounded-[18px] p-6">
+                    <p class="text-sm text-gray-500 mb-1">Преподавателей</p>
+                    <p class="text-3xl font-bold text-primary" id="stat-teachers">0</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Вкладка: Учебные группы -->
+        <div id="tab-groups" class="tab-content hidden">
+            <div class="flex justify-between items-center mb-6 flex-wrap gap-3">
+                <h2 class="text-2xl font-semibold">Учебные группы</h2>
+                <div class="flex gap-2">
+                    <button id="addStudentBtn" class="bg-primary hover:bg-primary-hover text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm flex items-center gap-2">
+                        <span>ДОБАВИТЬ СТУДЕНТА</span>
+                        <span class="text-lg leading-none">+</span>
+                    </button>
+                    <button id="importGroupBtn" class="bg-white/70 hover:bg-white text-primary px-4 py-2 rounded-xl text-sm font-medium transition-colors border border-white/80 shadow-sm flex items-center gap-2">
+                        <i class="ph ph-file-xls text-lg"></i>
+                        <span>ИМПОРТ ИЗ EXCEL</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="glass-panel rounded-[18px] p-4 mb-6 flex gap-4 items-center">
+                <div class="relative flex-1 max-w-md">
+                    <input type="text" id="group-search" placeholder="Поиск учебной группы..."
+                           class="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 bg-white/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all text-sm">
+                    <svg class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                </div>
+            </div>
+
+            <div class="glass-panel rounded-[18px] overflow-hidden">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                    <tr class="bg-white/40 text-xs text-gray-500 uppercase tracking-wider border-b border-white/50">
+                        <th class="p-4 font-medium">НАЗВАНИЕ</th>
+                        <th class="p-4 font-medium text-center">КОЛ-ВО СТУДЕНТОВ</th>
+                        <th class="p-4 font-medium text-center w-32">ДЕЙСТВИЕ</th>
+                    </tr>
+                    </thead>
+                    <tbody class="text-sm" id="groups-table-body"></tbody>
+                </table>
+                <div class="p-4 text-xs text-gray-500 bg-white/20" id="groups-count">0 групп</div>
+            </div>
+        </div>
+
+        <!-- Вкладка: Редактирование группы -->
+        <div id="tab-edit-group" class="tab-content hidden">
+            <div class="flex justify-between items-center mb-6 flex-wrap gap-3">
+                <h2 class="text-2xl font-semibold">Группа: <span id="edit-group-name" class="text-primary">—</span></h2>
+                <div class="flex gap-2">
+                    <button id="addStudentToCurrentGroupBtn" class="bg-primary hover:bg-primary-hover text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm">
+                        + Добавить студента
+                    </button>
+                    <button onclick="deleteCurrentGroup()" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm">
+                        Удалить группу
+                    </button>
+                </div>
+            </div>
+
+            <div class="glass-panel rounded-[18px] p-6 mb-6">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Название группы (формат ИДБ-24-18)</label>
+                <div class="flex items-center gap-3 flex-wrap">
+                    <input type="text" id="edit-group-input" value=""
+                           class="w-full max-w-md px-4 py-3 rounded-xl border border-gray-200 bg-white/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all text-sm">
+                    <button onclick="renameCurrentGroup()" class="bg-primary hover:bg-primary-hover text-white px-5 py-3 rounded-xl text-sm font-medium transition-colors shadow-sm">
+                        Сохранить название
+                    </button>
+                </div>
+                <div id="editGroupError" class="hidden mt-3 p-3 max-w-md rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm"></div>
+            </div>
+
+            <div class="glass-panel rounded-[18px] p-6">
+                <h3 class="text-lg font-semibold mb-4">Состав группы (Студенты)</h3>
+
+                <div class="border border-white/50 rounded-xl overflow-hidden">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                        <tr class="bg-white/40 text-xs text-gray-500 uppercase tracking-wider border-b border-white/50">
+                            <th class="p-4 font-medium">ФИО</th>
+                            <th class="p-4 font-medium text-center">СТУДЕНЧЕСКИЙ БИЛЕТ</th>
+                            <th class="p-4 font-medium text-center">ПАРОЛЬ</th>
+                            <th class="p-4 font-medium text-center w-56">ДЕЙСТВИЯ</th>
+                        </tr>
+                        </thead>
+                        <tbody class="text-sm" id="students-table-body"></tbody>
+                    </table>
+                    <div class="p-4 text-xs text-gray-500 bg-white/20" id="students-count">0 студентов</div>
+                </div>
+            </div>
+
+            <div class="mt-6">
+                <button onclick="saveAndReturn()" class="bg-primary hover:bg-primary-hover text-white px-8 py-3 rounded-xl text-sm font-medium transition-colors shadow-sm">
+                    Вернуться к списку
+                </button>
+            </div>
+        </div>
+
+        <!-- Вкладка: Преподаватели -->
+        <div id="tab-users" class="tab-content hidden">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-semibold">Преподаватели</h2>
+                <button id="addTeacherBtn" class="bg-primary hover:bg-primary-hover text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm flex items-center gap-2">
+                    <span>ДОБАВИТЬ ПРЕПОДАВАТЕЛЯ</span>
+                    <span class="text-lg leading-none">+</span>
+                </button>
+            </div>
+
+            <div class="glass-panel rounded-[18px] p-4 mb-6 flex gap-4 items-center">
+                <div class="relative flex-1 max-w-md">
+                    <input type="text" id="teacher-search" placeholder="Поиск по ФИО или логину..."
+                           class="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 bg-white/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all text-sm">
+                    <svg class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                </div>
+            </div>
+
+            <div class="glass-panel rounded-[18px] overflow-hidden">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                    <tr class="bg-white/40 text-xs text-gray-500 uppercase tracking-wider border-b border-white/50">
+                        <th class="p-4 font-medium">ФИО</th>
+                        <th class="p-4 font-medium text-center">ЛОГИН</th>
+                        <th class="p-4 font-medium text-center">ПАРОЛЬ</th>
+                        <th class="p-4 font-medium text-center w-56">ДЕЙСТВИЯ</th>
+                    </tr>
+                    </thead>
+                    <tbody class="text-sm" id="teachers-table-body"></tbody>
+                </table>
+                <div class="p-4 text-xs text-gray-500 bg-white/20" id="teachers-count">0 преподавателей</div>
+            </div>
+        </div>
+    </main>
+</div>
+
+<!-- Модалка: Импорт Excel / CSV -->
+<div id="importGroupModal" class="modal-overlay fixed inset-0 z-50 items-center justify-center">
+    <div class="bg-white rounded-[18px] shadow-2xl max-w-lg w-full mx-4 p-6 relative">
+        <button onclick="closeImportGroupModal()" class="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-xl text-gray-500 hover:bg-gray-100">✕</button>
+        <h2 class="text-lg font-semibold mb-2">Импорт студентов из Excel / CSV</h2>
+        <p class="text-sm text-gray-500 mb-4">
+            Файл должен содержать колонки: <strong>ФИО</strong>, <strong>Номер студенческого</strong>, <strong>Группа</strong>.<br>
+            Первая строка — заголовки. Пароли будут сгенерированы автоматически.
+        </p>
+
+        <div class="mb-4">
+            <input type="file" id="excelFileInput" accept=".xlsx, .xls, .csv"
+                   class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 transition-all cursor-pointer">
+        </div>
+
+        <div id="importPreview" class="hidden mb-4 max-h-48 overflow-y-auto border border-gray-200 rounded-xl p-3 bg-gray-50 text-xs"></div>
+        <div id="importError" class="hidden mb-3 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm"></div>
+
+        <button id="submitImportBtn" class="w-full py-3 rounded-xl text-sm font-medium text-white bg-primary hover:bg-primary-hover transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+            Загрузить и создать
+        </button>
+    </div>
+</div>
+
+<!-- Модалка: Добавить студента -->
+<div id="addStudentModal" class="modal-overlay fixed inset-0 z-50 items-center justify-center">
+    <div class="bg-white rounded-[18px] shadow-2xl max-w-md w-full mx-4 p-6 relative">
+        <button onclick="closeAddStudentModal()" class="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-xl text-gray-500 hover:bg-gray-100">✕</button>
+        <h2 class="text-lg font-semibold mb-4">Добавить студента</h2>
+
+        <label class="block text-sm font-medium text-gray-700 mb-2">ФИО</label>
+        <input id="studentName" type="text" placeholder="Иванов Иван Иванович"
+               class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-3">
+
+        <label class="block text-sm font-medium text-gray-700 mb-2">Номер студенческого билета</label>
+        <input id="studentLogin" type="text" placeholder="Например: 241805"
+               class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-3">
+
+        <label class="block text-sm font-medium text-gray-700 mb-2">Учебная группа</label>
+        <input id="studentGroup" type="text" placeholder="Например: ИДБ-24-18"
+               class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-3">
+
+        <label class="block text-sm font-medium text-gray-700 mb-2">Пароль (оставьте пустым для автогенерации)</label>
+        <input id="studentPassword" type="text" placeholder="Автогенерация"
+               class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-3">
+
+        <div id="addStudentError" class="hidden mb-3 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm"></div>
+
+        <button onclick="submitAddStudent()" class="w-full py-3 rounded-xl text-sm font-medium text-white bg-primary hover:bg-primary-hover transition-colors shadow-sm mt-2">
+            Добавить
+        </button>
+    </div>
+</div>
+
+<!-- Модалка: Добавить преподавателя -->
+<div id="addTeacherModal" class="modal-overlay fixed inset-0 z-50 items-center justify-center">
+    <div class="bg-white rounded-[18px] shadow-2xl max-w-md w-full mx-4 p-6 relative">
+        <button onclick="closeAddTeacherModal()" class="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-xl text-gray-500 hover:bg-gray-100">✕</button>
+        <h2 class="text-lg font-semibold mb-4">Добавить преподавателя</h2>
+
+        <label class="block text-sm font-medium text-gray-700 mb-2">ФИО</label>
+        <input id="teacherName" type="text" placeholder="Петров Пётр Петрович"
+               class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-3">
+
+        <label class="block text-sm font-medium text-gray-700 mb-2">Логин</label>
+        <input id="teacherLogin" type="text" placeholder="petrov"
+               class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-3">
+
+        <label class="block text-sm font-medium text-gray-700 mb-2">Пароль</label>
+        <input id="teacherPassword" type="text" placeholder="Минимум 4 символа"
+               class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-3">
+
+        <div id="addTeacherError" class="hidden mb-3 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm"></div>
+
+        <button onclick="submitAddTeacher()" class="w-full py-3 rounded-xl text-sm font-medium text-white bg-primary hover:bg-primary-hover transition-colors shadow-sm mt-2">
+            Добавить
+        </button>
+    </div>
+</div>
+
+<!-- Модалка: Сгенерированные пароли -->
+<div id="generatedPasswordsModal" class="modal-overlay fixed inset-0 z-50 items-center justify-center">
+    <div class="bg-white rounded-[18px] shadow-2xl max-w-lg w-full mx-4 p-6 relative">
+        <h2 class="text-lg font-semibold mb-2">Сгенерированные пароли</h2>
+        <p class="text-sm text-gray-500 mb-4">Сохраните эти данные. Пароли хранятся в зашифрованном виде и повторно не показываются.</p>
+
+        <div id="generatedPasswordsList" class="max-h-60 overflow-y-auto border border-gray-200 rounded-xl p-4 bg-gray-50 mb-4 text-sm font-mono space-y-1"></div>
+
+        <div class="flex gap-3">
+            <button onclick="downloadPasswords('txt')" class="flex-1 py-3 rounded-xl text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors">
+                Скачать TXT
+            </button>
+            <button onclick="downloadPasswords('csv')" class="flex-1 py-3 rounded-xl text-sm font-medium text-white bg-green-600 hover:bg-green-700 transition-colors">
+                Скачать CSV
+            </button>
+            <button onclick="closeGeneratedPasswordsModal()" class="flex-1 py-3 rounded-xl text-sm font-medium text-white bg-primary hover:bg-primary-hover transition-colors">
+                Закрыть
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Модалка: Изменить пароль преподавателя -->
+<div id="changeTeacherPasswordModal" class="modal-overlay fixed inset-0 z-50 items-center justify-center">
+    <div class="bg-white rounded-[18px] shadow-2xl max-w-md w-full mx-4 p-6 relative">
+        <button onclick="closeChangeTeacherPasswordModal()" class="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-xl text-gray-500 hover:bg-gray-100">✕</button>
+        <h2 class="text-lg font-semibold mb-4">Изменить пароль</h2>
+        <p class="text-sm text-gray-500 mb-4">Преподаватель: <strong id="changePassTeacherName" class="text-text-main"></strong></p>
+
+        <label class="block text-sm font-medium text-gray-700 mb-2">Новый пароль</label>
+        <input id="newTeacherPassword" type="text" placeholder="Введите новый пароль"
+               class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-4">
+
+        <button onclick="submitTeacherPasswordChange()" class="w-full py-3 rounded-xl text-sm font-medium text-white bg-primary hover:bg-primary-hover transition-colors shadow-sm">
+            Сохранить пароль
+        </button>
+    </div>
+</div>
+
+<!-- Модалка: Сброс пароля студента -->
+<div id="resetStudentPasswordModal" class="modal-overlay fixed inset-0 z-50 items-center justify-center">
+    <div class="bg-white rounded-[18px] shadow-2xl max-w-sm w-full mx-4 p-6 relative text-center">
+        <h2 class="text-lg font-semibold text-text-main mb-2 mt-2">Сбросить пароль?</h2>
+        <p class="text-sm text-gray-500 mb-6">
+            Студент: <strong id="resetStudentName" class="text-text-main"></strong><br>
+            Старый пароль перестанет работать. Сгенерировать новый?
+        </p>
+        <div class="flex gap-3">
+            <button onclick="closeResetStudentPasswordModal()" class="flex-1 py-3 rounded-xl text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition-colors">
+                Отмена
+            </button>
+            <button onclick="confirmResetStudentPassword()" class="flex-1 py-3 rounded-xl text-sm font-medium text-white bg-red-500 hover:bg-red-600 transition-colors shadow-sm">
+                Сбросить
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Модалка: Редактирование пользователя -->
+<div id="editUserModal" class="modal-overlay fixed inset-0 z-50 items-center justify-center">
+    <div class="bg-white rounded-[18px] shadow-2xl max-w-md w-full mx-4 p-6 relative">
+        <button onclick="closeEditUserModal()" class="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-xl text-gray-500 hover:bg-gray-100">✕</button>
+        <h2 class="text-lg font-semibold mb-4">Редактировать</h2>
+
+        <input type="hidden" id="editUserId">
+        <input type="hidden" id="editUserRole">
+
+        <label class="block text-sm font-medium text-gray-700 mb-2">ФИО</label>
+        <input id="editFullName" type="text" class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-3">
+
+        <label class="block text-sm font-medium text-gray-700 mb-2" id="editLoginLabel">Логин (Студенческий)</label>
+        <input id="editLogin" type="text" maxlength="20" class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-3">
+
+        <div id="editStudentGroupBlock">
+            <label class="block text-sm font-medium text-gray-700 mb-2">Группа</label>
+            <input id="editStudyGroup" type="text" placeholder="Например: ИДБ-24-18" class="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-primary/50 mb-3">
+        </div>
+
+        <div id="editUserError" class="hidden mb-3 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm"></div>
+
+        <button onclick="submitEditUser()" class="w-full py-3 rounded-xl text-sm font-medium text-white bg-primary hover:bg-primary-hover transition-colors shadow-sm mt-2">
+            Сохранить
+        </button>
+    </div>
+</div>
+
+<script src="lib/xlsx.full.min.js"></script>
+<script type="module" src="js/adminPan.js?v=3"></script>
+</body>
+</html>

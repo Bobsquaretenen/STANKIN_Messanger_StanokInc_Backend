@@ -1,0 +1,23 @@
+# Build artifacts
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+publish/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# Uploads & Node
+uploads/
+node_modules/
+npm-debug.log*
+
+# Local secrets
+appsettings.Production.json
+appsettings.Local.json
+.env

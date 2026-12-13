@@ -1,0 +1,112 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using StankinMessengerApi.Data;
+using StankinMessengerApi.Endpoints;
+using StankinMessengerApi.Models;
+using StankinMessengerApi.Services;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Лимит тела запроса для загрузки файлов до 50 МБ (+ служебные поля формы)
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = Validation.MaxFileSize + 2 * 1024 * 1024;
+});
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = Validation.MaxFileSize + 2 * 1024 * 1024;
+});
+
+// PostgreSQL + EF Core
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+// JWT-аутентификация
+builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
+var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
+
+builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddSingleton<FileStorageService>();
+builder.Services.AddSingleton<RealtimeHub>();
+builder.Services.AddScoped<ChatNotifier>();
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtOptions.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwtOptions.Audience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = jwtOptions.GetSigningKey(),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromMinutes(1),
+            NameClaimType = AppClaims.Login,
+            RoleClaimType = AppClaims.Role
+        };
+
+        // Поддержка JWT через query-параметр ?access_token=... для WebSocket (/ws) и медиа (/api/files/...)
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var path = context.HttpContext.Request.Path;
+                if (path.StartsWithSegments("/ws") || path.StartsWithSegments("/api/files"))
+                {
+                    var queryToken = context.Request.Query["access_token"].FirstOrDefault();
+                    if (!string.IsNullOrEmpty(queryToken))
+                        context.Token = queryToken;
+                }
+                return Task.CompletedTask;
+            }
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("AdminOnly", policy => policy.RequireRole(Roles.Admin));
+    options.AddPolicy("StaffOnly", policy => policy.RequireRole(Roles.Admin, Roles.Teacher));
+});
+
+var app = builder.Build();
+
+// Автоматическая инициализация / миграция БД и создание администратора
+await DbInitializer.InitializeAsync(app.Services, app.Configuration, app.Logger);
+
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        var ext = Path.GetExtension(ctx.File.Name).ToLowerInvariant();
+        if (ext is ".html" or ".js" or ".css")
+        {
+            ctx.Context.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0";
+            ctx.Context.Response.Headers["Pragma"] = "no-cache";
+            ctx.Context.Response.Headers["Expires"] = "0";
+        }
+    }
+});
+
+app.UseWebSockets(new WebSocketOptions
+{
+    KeepAliveInterval = TimeSpan.FromSeconds(30)
+});
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+// Маршруты API и WebSocket
+app.MapAuthEndpoints();
+app.MapChatEndpoints();
+app.MapMessageEndpoints();
+app.MapAdminEndpoints();
+app.MapWebSocketEndpoints();
+
+app.Run();

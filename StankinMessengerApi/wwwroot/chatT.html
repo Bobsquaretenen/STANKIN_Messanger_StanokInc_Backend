@@ -6,8 +6,8 @@
     <title>Чаты преподавателя - СТАНКИН</title>
     <link rel="stylesheet" href="lib/phosphor/regular/style.css">
     <link rel="stylesheet" href="lib/phosphor/fill/style.css">
-    <link rel="stylesheet" href="css/tailwind.css?v=6">
-    <link rel="stylesheet" href="css/app.css?v=6">
+    <link rel="stylesheet" href="css/tailwind.css?v=7">
+    <link rel="stylesheet" href="css/app.css?v=7">
     <link rel="icon" type="image/png" href="assets/favicon.png">
     <link rel="apple-touch-icon" href="assets/favicon.png">
     <style>
@@ -80,7 +80,7 @@
 
             <div class="bg-header text-white p-5 flex items-center justify-between h-20 shrink-0 overflow-hidden">
                 <div class="flex items-center gap-2 min-w-0">
-                    <span id="wsStatusDot" class="ws-dot offline" title="Подключение..."></span>
+                    <span id="wsStatusDot" class="ws-dot poor" title="Подключение..."></span>
                     <span class="text-lg font-bold tracking-wider text-[#1e293b] whitespace-nowrap shrink-0">Список групп</span>
                 </div>
                 <div class="flex gap-[10px] items-center">
@@ -144,13 +144,6 @@
 
                 <div class="flex items-center gap-[10px] shrink-0">
                     <div id="chatActions" class="hidden gap-[10px] items-center shrink-0">
-                        <button id="audioCallBtn" title="Голосовой вызов"
-                                class="w-[34px] h-[34px] rounded-full flex items-center justify-center cursor-pointer
-                                           text-xl bg-white/60 border border-[rgba(30,41,59,0.15)] text-[#1e293b]
-                                           transition-all duration-200 hover:scale-110
-                                           hover:bg-white/90 hover:border-[#1e293b] hover:text-[#0f172a]">
-                            <i class="ph ph-phone"></i>
-                        </button>
                         <button id="videoBtn" title="Видеозвонок"
                                 class="w-[34px] h-[34px] rounded-full flex items-center justify-center cursor-pointer
                                            text-xl bg-white/60 border border-[rgba(30,41,59,0.15)] text-[#1e293b]
@@ -545,6 +538,6 @@
     </div>
 </template>
 
-<script type="module" src="js/chatT.js?v=6"></script>
+<script type="module" src="js/chatT.js?v=7"></script>
 </body>
 </html>

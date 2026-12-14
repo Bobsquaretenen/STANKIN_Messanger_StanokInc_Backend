@@ -15,9 +15,8 @@ import * as Shared from './shared.js';
     if (metaEl) metaEl.textContent = user.studyGroup ? `${user.studyGroup} • № ${user.login}` : `№ ${user.login}`;
     if (avEl) avEl.textContent = Shared.getInitials(user.fullName || user.login);
 
-    // ========== КНОПКИ ЗВОНКА ДЛЯ СТУДЕНТА (ТОЛЬКО ПРИСОЕДИНЕНИЕ К НАЧАТОМУ ПРЕПОДАВАТЕЛЕМ) ==========
+    // ========== КНОПКА ВИДЕОЗВОНКА ДЛЯ СТУДЕНТА (ТОЛЬКО ПРИСОЕДИНЕНИЕ К НАЧАТОМУ ПРЕПОДАВАТЕЛЕМ) ==========
     const videoBtn = Shared.$('#videoBtn');
-    const audioCallBtn = Shared.$('#audioCallBtn');
 
     function setStudentCallBtn(btn, active, activeTitle, disabledTitle) {
         if (!btn) return;
@@ -41,20 +40,13 @@ import * as Shared from './shared.js';
     function updateCallButtonState() {
         const chat = Shared.chatState.chats.find(c => c.idChat === Shared.chatState.activeChatId);
         const active = !!(chat && chat.hasActiveCall);
-        const mode = chat?.activeCallMode || null;
 
-        setStudentCallBtn(videoBtn, active && mode !== 'audio', 'Присоединиться к видеозвонку', 'Преподаватель ещё не начал видеозвонок');
-        setStudentCallBtn(audioCallBtn, active && mode === 'audio', 'Присоединиться к голосовому вызову', 'Преподаватель ещё не начал голосовой вызов');
+        setStudentCallBtn(videoBtn, active, 'Присоединиться к видеозвонку', 'Преподаватель ещё не начал видеозвонок');
     }
 
     videoBtn?.addEventListener('click', () => {
         const chatId = Shared.chatState.activeChatId;
         if (chatId) Shared.joinCallFromChat(chatId, 'video');
-    });
-
-    audioCallBtn?.addEventListener('click', () => {
-        const chatId = Shared.chatState.activeChatId;
-        if (chatId) Shared.joinCallFromChat(chatId, 'audio');
     });
 
     Shared.setOnChatSelected((chat) => {

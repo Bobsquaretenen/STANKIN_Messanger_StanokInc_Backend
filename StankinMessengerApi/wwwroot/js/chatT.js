@@ -17,9 +17,8 @@ import * as Shared from './shared.js';
 
     let studyGroupsCache = null;
 
-    // ========== ВИДЕО- И ГОЛОСОВЫЕ ЗВОНКИ (ИНИЦИАЦИЯ ПРЕПОДАВАТЕЛЕМ) ==========
+    // ========== ВИДЕОЗВОНКИ (ИНИЦИАЦИЯ ПРЕПОДАВАТЕЛЕМ) ==========
     const videoBtn = Shared.$('#videoBtn');
-    const audioCallBtn = Shared.$('#audioCallBtn');
 
     function styleCallButton(btn, isActive, activeTitle, defaultTitle) {
         if (!btn) return;
@@ -41,20 +40,13 @@ import * as Shared from './shared.js';
     function updateTeacherCallBtns() {
         const chat = Shared.chatState.chats.find(c => c.idChat === Shared.chatState.activeChatId);
         const active = !!(chat && chat.hasActiveCall);
-        const mode = chat?.activeCallMode || null;
 
-        styleCallButton(videoBtn, active && mode !== 'audio', 'Вернуться в активный видеозвонок', 'Начать видеозвонок');
-        styleCallButton(audioCallBtn, active && mode === 'audio', 'Вернуться в активный голосовой вызов', 'Начать голосовой вызов');
+        styleCallButton(videoBtn, active, 'Вернуться в активный видеозвонок', 'Начать видеозвонок');
     }
 
     videoBtn?.addEventListener('click', () => {
         const chatId = Shared.chatState.activeChatId;
         if (chatId) Shared.startCallForChat(chatId, 'video');
-    });
-
-    audioCallBtn?.addEventListener('click', () => {
-        const chatId = Shared.chatState.activeChatId;
-        if (chatId) Shared.startCallForChat(chatId, 'audio');
     });
 
     Shared.$('#endActiveCallBtn')?.addEventListener('click', async () => {

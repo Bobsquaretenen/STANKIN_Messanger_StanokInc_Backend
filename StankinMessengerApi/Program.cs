@@ -10,8 +10,11 @@ using StankinMessengerApi.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Опциональный локальный конфиг для персональных паролей разработчика (исключён из Git)
-builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+// Опциональный локальный конфиг для персональных паролей разработчика (исключён из Git),
+// при этом переменные окружения (Docker/Render/CI/тесты) всегда имеют высший приоритет
+builder.Configuration
+    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
+    .AddEnvironmentVariables();
 
 // Поддержка переменной окружения PORT (используется на Render и других облачных хостингах)
 var renderPort = Environment.GetEnvironmentVariable("PORT");
@@ -132,3 +135,5 @@ app.MapAdminEndpoints();
 app.MapWebSocketEndpoints();
 
 app.Run();
+
+public partial class Program { }

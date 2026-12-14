@@ -6,8 +6,8 @@
     <title>Звонок - СТАНКИН Мессенджер</title>
     <link rel="stylesheet" href="lib/phosphor/regular/style.css">
     <link rel="stylesheet" href="lib/phosphor/fill/style.css">
-    <link rel="stylesheet" href="css/tailwind.css?v=6">
-    <link rel="stylesheet" href="css/app.css?v=6">
+    <link rel="stylesheet" href="css/tailwind.css?v=7">
+    <link rel="stylesheet" href="css/app.css?v=7">
     <link rel="icon" type="image/png" href="assets/favicon.png">
 </head>
 <body class="h-screen w-screen flex flex-col text-white bg-[#0f1115] font-sans overflow-hidden">
@@ -23,7 +23,7 @@
 
         <div class="flex items-center gap-3 shrink-0">
             <div class="flex items-center gap-2 text-xs text-gray-300 bg-gray-800/70 px-3 py-1.5 rounded-lg">
-                <span id="wsCallDot" class="ws-dot offline"></span>
+                <span id="wsCallDot" class="ws-dot poor" title="Подключение..."></span>
                 <span id="participantsCountLabel">Участников: 1</span>
             </div>
         </div>
@@ -98,12 +98,6 @@
                     class="w-16 h-12 rounded-full bg-red-500 hover:bg-red-600 flex items-center justify-center transition-all duration-200 hover:scale-105 ml-2 shadow-lg cursor-pointer border-none">
                 <i class="ph ph-phone-disconnect text-xl text-white"></i>
             </button>
-
-            <button id="endForAllBtn" title="Завершить звонок для всех участников"
-                    class="hidden px-4 h-12 rounded-full bg-red-700 hover:bg-red-800 text-white text-xs font-semibold items-center gap-1.5 transition-all duration-200 cursor-pointer border-none">
-                <i class="ph ph-x-circle text-lg"></i>
-                <span>Завершить для всех</span>
-            </button>
         </div>
     </footer>
 
@@ -113,6 +107,10 @@
             <div id="shareBanner" class="screen-share-toolbar">
                 <i class="ph ph-monitor text-blue-400 text-lg"></i>
                 <span>Вы демонстрируете экран</span>
+                <button id="fullscreenShareBtn" type="button" class="minimize-share-btn" title="Развернуть на весь экран">
+                    <i class="ph ph-arrows-out"></i>
+                    <span>На весь экран</span>
+                </button>
                 <button id="closeShareBannerBtn" type="button" class="minimize-share-btn" title="Скрыть предпросмотр">
                     <i class="ph ph-eye-slash"></i>
                     <span>Скрыть</span>
@@ -144,6 +142,6 @@
         </div>
     </div>
 
-    <script type="module" src="js/call.js?v=6"></script>
+    <script type="module" src="js/call.js?v=7"></script>
 </body>
 </html>

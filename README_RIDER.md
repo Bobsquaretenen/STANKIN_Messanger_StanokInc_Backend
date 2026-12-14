@@ -9,8 +9,14 @@
 ```text
 New_STANKIN_Project/
 ├── StankinMessenger.sln                 # Решение для открытия в JetBrains Rider
-├── database_schema.sql                  # Идемпотентная схема БД PostgreSQL (для ручного просмотра/применения)
-├── README_RIDER.md                      # Данная инструкция
+├── messenger_db_backup.sql              # Официальный дамп 3-схемной БД PostgreSQL (identity, chat, storage)
+├── README_DB.md                         # Описание структуры БД от команды
+├── README_RIDER.md                      # Данная инструкция по запуску в JetBrains Rider
+├── GITHUB_AND_CICD_GUIDE.md             # Инструкция по GitHub и командному CI/CD
+├── DEPLOY_RENDER_GUIDE.md               # Инструкция и рекомендации по деплою на Render.com
+├── Dockerfile                           # Контейнеризация .NET 10 для Render / Docker
+├── render.yaml                          # Render Blueprint (Web Service + PostgreSQL)
+├── .github/workflows/ci.yml             # GitHub Actions CI/CD пайплайн
 └── StankinMessengerApi/
     ├── StankinMessengerApi.csproj       # Проект ASP.NET Core (.NET 10)
     ├── Program.cs                       # Конфигурация DI, JWT, WebSockets, лимита 50 МБ и маршрутов
@@ -22,9 +28,10 @@ New_STANKIN_Project/
     │   ├── DbInitializer.cs             # Автосоздание БД, миграция схемы и сидинг администратора/демо
     │   └── Sql/schema.sql               # Встроенный SQL-скрипт схемы БД
     ├── Models/
-    │   ├── Entities.cs                  # Сущности БД (users, group_chat, chat_members, message, message_reads, message_reactions, admin_activity)
+    │   ├── Entities.cs                  # Сущности БД (identity.users, chat.group_chat, chat.chat_members, chat.message, chat.message_attachments, chat.message_reads, chat.message_reactions, storage.files, storage.story)
     │   └── Dtos.cs                      # Модели запросов API
     ├── Services/
+    │   ├── ConnectionStringHelper.cs    # Поддержка ConnectionStrings:DefaultConnection и DATABASE_URL (Render)
     │   ├── JwtTokenService.cs           # Генерация и разбор JWT (HS256)
     │   ├── PasswordHasher.cs            # PBKDF2-SHA256 хэширование паролей (+ автомиграция старых паролей)
     │   ├── FileStorageService.cs        # Хранилище файлов/фото/видео/голосовых до 50 МБ (папка uploads/)
@@ -83,7 +90,7 @@ New_STANKIN_Project/
 ### Администрирование
 - Управление учебными группами (просмотр, поиск, переименование, удаление, ручное добавление студентов) и преподавателями (добавление, редактирование, смена пароля, удаление).
 - **Массовый импорт студентов** из `.xlsx`, `.xls`, `.csv` (колонки: `ФИО`, `Номер студенческого`, `Группа`) с валидацией, автогенерацией паролей и выгрузкой в TXT / CSV.
-- **Персистентный журнал «Последние действия» (`admin_activity`)**: все действия администратора сохраняются в PostgreSQL и не пропадают после перезагрузки страницы или сервера.
+- **Персистентный журнал «Последние действия» (`storage.story`)**: все действия администратора (`Создание`, `Изменение`, `Удаление`) сохраняются в PostgreSQL и не пропадают после перезагрузки страницы или сервера.
 
 ---
 

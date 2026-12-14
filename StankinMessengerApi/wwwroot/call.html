@@ -6,8 +6,8 @@
     <title>Звонок - СТАНКИН Мессенджер</title>
     <link rel="stylesheet" href="lib/phosphor/regular/style.css">
     <link rel="stylesheet" href="lib/phosphor/fill/style.css">
-    <link rel="stylesheet" href="css/tailwind.css?v=3">
-    <link rel="stylesheet" href="css/app.css?v=3">
+    <link rel="stylesheet" href="css/tailwind.css?v=6">
+    <link rel="stylesheet" href="css/app.css?v=6">
     <link rel="icon" type="image/png" href="assets/favicon.png">
 </head>
 <body class="h-screen w-screen flex flex-col text-white bg-[#0f1115] font-sans overflow-hidden">
@@ -46,7 +46,7 @@
                     <span id="localStatusSub" class="text-xs text-gray-400">Камера выключена</span>
                 </div>
 
-                <div class="absolute bottom-3 left-3 bg-black/65 backdrop-blur-md px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2 z-20">
+                <div class="call-tile-label">
                     <span id="localDisplayName">Вы</span>
                     <i class="ph ph-microphone-slash text-red-400 hidden" id="localMicMutedIcon" title="Микрофон выключен"></i>
                     <i class="ph ph-monitor text-blue-400 hidden" id="localScreenIcon" title="Демонстрация экрана"></i>
@@ -92,6 +92,12 @@
                 <i class="ph ph-monitor text-xl text-white"></i>
             </button>
 
+            <button id="toggleSharePreviewBtn" title="Скрыть или показать окно предпросмотра"
+                    class="preview-toggle-btn hidden">
+                <i class="ph ph-eye-slash text-lg"></i>
+                <span>Скрыть</span>
+            </button>
+
             <button id="endCallBtn" title="Выйти из звонка"
                     class="w-16 h-12 rounded-full bg-red-500 hover:bg-red-600 flex items-center justify-center transition-all duration-200 hover:scale-105 ml-2 shadow-lg cursor-pointer border-none">
                 <i class="ph ph-phone-disconnect text-xl text-white"></i>
@@ -105,14 +111,15 @@
         </div>
     </footer>
 
-    <div id="screenShareOverlay" class="fixed top-16 left-0 right-0 bottom-24 z-[100] bg-[#0f1115]/95 backdrop-blur-md hidden items-center justify-center p-6">
+    <div id="screenShareOverlay" class="screen-share-overlay hidden">
         <div class="relative w-full h-full flex items-center justify-center">
             <video id="screenShareVideo" autoplay playsinline muted class="max-w-full max-h-full object-contain rounded-xl shadow-[0_0_50px_rgba(0,0,0,0.5)] border border-gray-700"></video>
-            <div id="shareBanner" class="absolute top-4 left-4 bg-black/70 px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-3">
+            <div id="shareBanner" class="screen-share-toolbar">
                 <i class="ph ph-monitor text-blue-400 text-lg"></i>
                 <span>Вы демонстрируете экран</span>
-                <button id="closeShareBannerBtn" class="ml-2 w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/20 transition-colors cursor-pointer bg-transparent border-none" title="Свернуть предпросмотр">
-                    <i class="ph ph-x text-white"></i>
+                <button id="closeShareBannerBtn" type="button" class="minimize-share-btn" title="Скрыть предпросмотр">
+                    <i class="ph ph-eye-slash"></i>
+                    <span>Скрыть</span>
                 </button>
             </div>
         </div>
@@ -141,6 +148,6 @@
         </div>
     </div>
 
-    <script type="module" src="js/call.js?v=3"></script>
+    <script type="module" src="js/call.js?v=6"></script>
 </body>
 </html>

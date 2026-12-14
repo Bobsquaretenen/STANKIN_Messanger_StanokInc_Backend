@@ -121,7 +121,8 @@
             document.getElementById('auth-name').textContent = user.fullName || user.login;
 
             document.getElementById('goToCabinetBtn').addEventListener('click', () => redirectByRole(user.role));
-            document.getElementById('logoutBtn').addEventListener('click', () => {
+            document.getElementById('logoutBtn').addEventListener('click', async () => {
+                try { await apiFetch('/api/logout', { method: 'POST' }); } catch {}
                 clearSession();
                 location.reload();
             });

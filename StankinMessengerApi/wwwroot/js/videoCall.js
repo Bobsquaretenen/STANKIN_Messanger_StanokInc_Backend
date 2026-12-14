@@ -46,6 +46,7 @@ export class VideoCallManager {
         this.isMicOn = false;
         this.isCamOn = false;
         this.isScreenSharing = false;
+        this.isSharePreviewVisible = false;
         this.joined = false;
         this.ended = false;
 
@@ -64,6 +65,7 @@ export class VideoCallManager {
         this.micBtn = document.getElementById('toggleMicBtn');
         this.camBtn = document.getElementById('toggleCamBtn');
         this.shareBtn = document.getElementById('shareScreenBtn');
+        this.toggleSharePreviewBtn = document.getElementById('toggleSharePreviewBtn');
         this.endBtn = document.getElementById('endCallBtn');
         this.endForAllBtn = document.getElementById('endForAllBtn');
 
@@ -93,11 +95,14 @@ export class VideoCallManager {
         this.micBtn?.addEventListener('click', () => this.toggleMic());
         this.camBtn?.addEventListener('click', () => this.toggleCamera());
         this.shareBtn?.addEventListener('click', () => this.toggleScreenShare());
+        this.toggleSharePreviewBtn?.addEventListener('click', () => {
+            if (!this.isScreenSharing) return;
+            this.setSharePreviewVisible(!this.isSharePreviewVisible);
+        });
 
         this.closeShareBannerBtn?.addEventListener('click', (e) => {
             e.stopPropagation();
-            this.screenShareOverlay?.classList.add('hidden');
-            this.screenShareOverlay?.classList.remove('flex');
+            this.setSharePreviewVisible(false);
         });
 
         document.getElementById('returnToChatBtn')?.addEventListener('click', () => this.redirectBack());
@@ -410,7 +415,7 @@ export class VideoCallManager {
         `;
 
         const labelEl = document.createElement('div');
-        labelEl.className = 'absolute bottom-3 left-3 bg-black/65 backdrop-blur-md px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2 z-20';
+        labelEl.className = 'call-tile-label';
         const nameSpan = document.createElement('span');
         nameSpan.textContent = peer.displayName || 'Участник';
         const micIconEl = document.createElement('i');
@@ -465,15 +470,27 @@ export class VideoCallManager {
     }
 
     updateModeBadge(mode) {
+        this.mode = mode === 'audio' ? 'audio' : 'video';
         const txt = document.getElementById('callModeText');
         const badge = document.getElementById('callModeBadge');
-        if (!txt || !badge) return;
-        if (mode === 'audio') {
-            txt.textContent = 'Голосовой вызов';
-            badge.querySelector('i').className = 'ph ph-phone-call';
-        } else {
-            txt.textContent = 'Видеозвонок';
-            badge.querySelector('i').className = 'ph ph-video-camera';
+        if (txt && badge) {
+            if (this.mode === 'audio') {
+                txt.textContent = 'Голосовой вызов';
+                badge.querySelector('i').className = 'ph ph-phone-call';
+            } else {
+                txt.textContent = 'Видеозвонок';
+                badge.querySelector('i').className = 'ph ph-video-camera';
+            }
+        }
+        // Для голосового вызова полностью убираем кнопку включения камеры
+        if (this.camBtn) {
+            if (this.mode === 'audio') {
+                this.camBtn.classList.add('hidden');
+                this.camBtn.style.display = 'none';
+            } else {
+                this.camBtn.classList.remove('hidden');
+                this.camBtn.style.display = '';
+            }
         }
     }
 
@@ -521,6 +538,15 @@ export class VideoCallManager {
         this.updateUI();
     }
 
+    setSharePreviewVisible(visible) {
+        this.isSharePreviewVisible = Boolean(visible && this.isScreenSharing);
+        if (this.screenShareOverlay) {
+            this.screenShareOverlay.classList.toggle('hidden', !this.isSharePreviewVisible);
+            this.screenShareOverlay.classList.toggle('flex', this.isSharePreviewVisible);
+        }
+        this.updateUI();
+    }
+
     async toggleScreenShare() {
         if (this.screenStream) {
             await this.stopScreenShare();
@@ -538,8 +564,7 @@ export class VideoCallManager {
             this.isScreenSharing = true;
 
             if (this.screenShareVideo) this.screenShareVideo.srcObject = this.screenStream;
-            this.screenShareOverlay?.classList.remove('hidden');
-            this.screenShareOverlay?.classList.add('flex');
+            this.setSharePreviewVisible(true);
 
             await this.replaceOrAddVideoTrack(screenTrack);
             this.broadcastState();
@@ -557,6 +582,7 @@ export class VideoCallManager {
             this.screenStream = null;
         }
         this.isScreenSharing = false;
+        this.isSharePreviewVisible = false;
         this.screenShareOverlay?.classList.add('hidden');
         this.screenShareOverlay?.classList.remove('flex');
         if (this.screenShareVideo) this.screenShareVideo.srcObject = null;
@@ -608,13 +634,34 @@ export class VideoCallManager {
 
         if (this.shareBtn) {
             if (this.isScreenSharing) {
-                this.shareBtn.style.backgroundColor = '#3b82f6';
-                this.shareBtn.innerHTML = '<i class="ph ph-stop-circle text-xl text-white"></i>';
+                this.shareBtn.classList.add('share-btn-active');
+                this.shareBtn.style.backgroundColor = '';
+                this.shareBtn.title = 'Остановить демонстрацию экрана';
+                this.shareBtn.innerHTML = '<i class="ph ph-stop-circle text-lg text-white"></i><span>Остановить демонстрацию</span>';
                 this.localScreenIcon?.classList.remove('hidden');
             } else {
+                this.shareBtn.classList.remove('share-btn-active');
                 this.shareBtn.style.backgroundColor = '#374151';
+                this.shareBtn.title = 'Демонстрация экрана';
                 this.shareBtn.innerHTML = '<i class="ph ph-monitor text-xl text-white"></i>';
                 this.localScreenIcon?.classList.add('hidden');
+            }
+        }
+
+        if (this.toggleSharePreviewBtn) {
+            if (this.isScreenSharing) {
+                this.toggleSharePreviewBtn.classList.remove('hidden');
+                this.toggleSharePreviewBtn.classList.add('flex');
+                if (this.isSharePreviewVisible) {
+                    this.toggleSharePreviewBtn.innerHTML = '<i class="ph ph-eye-slash text-lg"></i><span>Скрыть</span>';
+                    this.toggleSharePreviewBtn.title = 'Скрыть окно предпросмотра';
+                } else {
+                    this.toggleSharePreviewBtn.innerHTML = '<i class="ph ph-eye text-lg"></i><span>Показать</span>';
+                    this.toggleSharePreviewBtn.title = 'Показать окно предпросмотра';
+                }
+            } else {
+                this.toggleSharePreviewBtn.classList.add('hidden');
+                this.toggleSharePreviewBtn.classList.remove('flex');
             }
         }
     }

@@ -67,7 +67,13 @@ public static class AuthEndpoints
             });
         }).RequireAuthorization();
 
-        app.MapPost("/api/logout", () => Results.Ok(new { ok = true }))
-           .RequireAuthorization();
+        app.MapPost("/api/logout", async (ClaimsPrincipal principal, RealtimeHub hub) =>
+        {
+            var userId = principal.GetUserId();
+            var endedCalls = userId > 0
+                ? await hub.EndCallsByInitiatorAsync(userId, "Преподаватель вышел из приложения")
+                : 0;
+            return Results.Ok(new { ok = true, endedCalls });
+        }).RequireAuthorization();
     }
 }

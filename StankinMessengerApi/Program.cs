@@ -9,6 +9,13 @@ using StankinMessengerApi.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Поддержка переменной окружения PORT (используется на Render и других облачных хостингах)
+var renderPort = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(renderPort))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{renderPort}");
+}
+
 // Лимит тела запроса для загрузки файлов до 50 МБ (+ служебные поля формы)
 builder.WebHost.ConfigureKestrel(options =>
 {
@@ -19,9 +26,10 @@ builder.Services.Configure<FormOptions>(options =>
     options.MultipartBodyLengthLimit = Validation.MaxFileSize + 2 * 1024 * 1024;
 });
 
-// PostgreSQL + EF Core
+// PostgreSQL + EF Core (поддерживает и ConnectionStrings:DefaultConnection, и DATABASE_URL)
+var dbConnectionString = ConnectionStringHelper.Resolve(builder.Configuration);
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseNpgsql(dbConnectionString));
 
 // JWT-аутентификация
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
@@ -102,7 +110,8 @@ app.UseWebSockets(new WebSocketOptions
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Маршруты API и WebSocket
+// Маршруты API, Healthcheck и WebSocket
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapAuthEndpoints();
 app.MapChatEndpoints();
 app.MapMessageEndpoints();

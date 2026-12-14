@@ -126,6 +126,26 @@ public class RealtimeHub
         return true;
     }
 
+    /// <summary>Завершает все активные звонки, инициированные указанным пользователем (например, при выходе преподавателя).</summary>
+    public async Task<int> EndCallsByInitiatorAsync(int initiatorUserId, string? reason = null)
+    {
+        var chatIds = _calls.Values
+            .Where(r => r.InitiatorUserId == initiatorUserId)
+            .Select(r => r.ChatId)
+            .ToList();
+
+        int endedCount = 0;
+        foreach (var chatId in chatIds)
+        {
+            if (await EndCallAsync(chatId, reason ?? "Преподаватель вышел из приложения"))
+                endedCount++;
+        }
+        return endedCount;
+    }
+
+    public bool HasActiveConnection(int userId) =>
+        _userConnections.TryGetValue(userId, out var set) && !set.IsEmpty;
+
     public async Task BroadcastCallStatusAsync(int chatId, ActiveCallRoom? room)
     {
         using var scope = _scopeFactory.CreateScope();
@@ -214,13 +234,37 @@ public class RealtimeHub
         }
 
         _connections.TryRemove(conn.ConnectionId, out _);
+        var noMoreConnections = false;
         if (_userConnections.TryGetValue(conn.UserId, out var set))
         {
             set.TryRemove(conn.ConnectionId, out _);
-            if (set.IsEmpty) _userConnections.TryRemove(conn.UserId, out _);
+            if (set.IsEmpty)
+            {
+                _userConnections.TryRemove(conn.UserId, out _);
+                noMoreConnections = true;
+            }
         }
         await CloseQuietlyAsync(conn.Socket);
         conn.SendLock.Dispose();
+
+        // Если преподаватель закрыл все вкладки приложения — после короткой паузы (на случай F5)
+        // автоматически завершаем все конференции, которые он инициировал.
+        if (noMoreConnections && conn.Role is Roles.Teacher or Roles.Admin)
+        {
+            var userId = conn.UserId;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(3));
+                    if (!HasActiveConnection(userId))
+                    {
+                        await EndCallsByInitiatorAsync(userId, "Преподаватель вышел из приложения");
+                    }
+                }
+                catch { }
+            });
+        }
     }
 
     // ========== Обработка входящих команд WebSocket (WebRTC сигналинг и ping) ==========

@@ -549,20 +549,69 @@ function renderMessageContent(bubble, m, isOwn) {
     bubble.appendChild(textDiv);
 }
 
-// ========== ПРИСОЕДИНЕНИЕ К ЗВОНКУ ИЗ СООБЩЕНИЯ ИЛИ БАННЕРА ==========
+// ========== ПРИСОЕДИНЕНИЕ К ЗВОНКУ БЕЗ ПЕРЕЗАГРУЗКИ УЖЕ ОТКРЫТОЙ ВКЛАДКИ ==========
+const openCallTabs = new Map();
+
+function tryFocusExistingCallTab(chatId) {
+    const cached = openCallTabs.get(chatId);
+    if (cached && !cached.closed) {
+        try {
+            if (cached.location && cached.location.pathname.endsWith('call.html')) {
+                cached.focus();
+                return true;
+            }
+        } catch {}
+    }
+    return false;
+}
+
+function focusOrOpenCallTab(chatId, url) {
+    if (tryFocusExistingCallTab(chatId)) return openCallTabs.get(chatId);
+
+    const targetName = `call_tab_${chatId}`;
+    // Открываем/находим именованную вкладку БЕЗ перезагрузки (пустой URL '')
+    const win = window.open('', targetName);
+    if (!win) {
+        showToast('Разрешите всплывающие окна в браузере для перехода к звонку', 'info');
+        return null;
+    }
+
+    openCallTabs.set(chatId, win);
+
+    // Если вкладка уже на call.html (например, идёт демонстрация экрана) — просто фокусируемся на ней!
+    let alreadyInCall = false;
+    try {
+        alreadyInCall = Boolean(win.location && win.location.pathname.endsWith('call.html'));
+    } catch {}
+
+    if (!alreadyInCall) {
+        win.location.href = url;
+    }
+    win.focus();
+    return win;
+}
+
 export async function joinCallFromChat(chatId, fallbackMode = 'video') {
+    // Мгновенно возвращаемся в уже открытую вкладку звонка (синхронно в обработчике клика — не прерывает демонстрацию экрана)
+    if (tryFocusExistingCallTab(chatId)) return;
+
+    const chat = chatState.chats.find(c => c.idChat === chatId);
+    const title = encodeURIComponent(chat ? chat.title : `Чат #${chatId}`);
+    if (chat?.hasActiveCall) {
+        const mode = chat.activeCallMode || fallbackMode;
+        focusOrOpenCallTab(chatId, `call.html?chatId=${chatId}&mode=${mode}&title=${title}`);
+        return;
+    }
+
     try {
         const res = await apiFetch(`/api/chats/${chatId}/call/status`);
         if (!res.ok) return;
         const st = await res.json();
-        const chat = chatState.chats.find(c => c.idChat === chatId);
-        const title = encodeURIComponent(chat ? chat.title : `Чат #${chatId}`);
 
         if (st.active) {
             const mode = st.mode || fallbackMode;
-            window.open(`call.html?chatId=${chatId}&mode=${mode}&title=${title}`, `call_tab_${chatId}`);
+            focusOrOpenCallTab(chatId, `call.html?chatId=${chatId}&mode=${mode}&title=${title}`);
         } else if (chatState.user && (chatState.user.role === 'teacher' || chatState.user.role === 'admin')) {
-            // Преподаватель может заново запустить звонок
             await startCallForChat(chatId, fallbackMode);
         } else {
             showToast('Звонок уже завершён преподавателем', 'info');
@@ -572,6 +621,8 @@ export async function joinCallFromChat(chatId, fallbackMode = 'video') {
 
 export async function startCallForChat(chatId, mode = 'video') {
     const chat = chatState.chats.find(c => c.idChat === chatId);
+    if (chat?.hasActiveCall && tryFocusExistingCallTab(chatId)) return;
+
     const title = encodeURIComponent(chat ? chat.title : `Чат #${chatId}`);
     try {
         const res = await apiFetch(`/api/chats/${chatId}/call/start`, {
@@ -585,7 +636,7 @@ export async function startCallForChat(chatId, mode = 'video') {
             return;
         }
         const data = await res.json();
-        window.open(`call.html?chatId=${chatId}&mode=${data.mode || mode}&title=${title}`, `call_tab_${chatId}`);
+        focusOrOpenCallTab(chatId, `call.html?chatId=${chatId}&mode=${data.mode || mode}&title=${title}`);
     } catch {}
 }
 
@@ -1235,11 +1286,16 @@ export function setupSharedChatHandlers() {
     window.addEventListener('offline', updateOnlineStatus);
     updateOnlineStatus();
 
-    // Выход из аккаунта
+    // Выход из аккаунта (уведомляем сервер, чтобы завершить активные звонки преподавателя)
     document.querySelectorAll('a[href="index.html"]').forEach(a => {
-        a.addEventListener('click', () => {
+        a.addEventListener('click', async (e) => {
+            e.preventDefault();
+            try {
+                await rawApiFetch('/api/logout', { method: 'POST', keepalive: true });
+            } catch {}
             wsClient.disconnect();
             clearSession();
+            location.href = 'index.html';
         });
     });
 }

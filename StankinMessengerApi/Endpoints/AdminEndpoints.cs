@@ -12,7 +12,6 @@ public static class AdminEndpoints
     {
         var admin = app.MapGroup("/api/admin").RequireAuthorization("AdminOnly");
 
-        // Статистика дашборда
         admin.MapGet("/stats", async (AppDbContext db) =>
         {
             var students = await db.Users.CountAsync(u => u.Role == Roles.Student);
@@ -24,38 +23,33 @@ public static class AdminEndpoints
                 .Distinct()
                 .CountAsync();
 
-            return Results.Ok(new
-            {
-                students,
-                teachers,
-                groups = chats,
-                chats,
-                studyGroups
-            });
+            return Results.Ok(new { students, teachers, groups = chats, chats, studyGroups });
         });
 
-        // Персистентный журнал последних действий (сохраняется в PostgreSQL)
+        // Персистентный журнал последних действий в официальной таблице storage.story
         admin.MapGet("/activity", async (int? limit, AppDbContext db) =>
         {
             var take = Math.Clamp(limit ?? 25, 1, 100);
-            var items = await db.AdminActivities
-                .OrderByDescending(a => a.CreatedAt)
-                .ThenByDescending(a => a.IdActivity)
+            var raw = await db.Stories
+                .OrderByDescending(s => s.CreatedAt)
+                .ThenByDescending(s => s.Id)
                 .Take(take)
-                .Select(a => new
-                {
-                    id = a.IdActivity,
-                    type = a.ActionType,
-                    title = a.Title,
-                    subtitle = a.Subtitle ?? "",
-                    createdAt = a.CreatedAt
-                })
                 .ToListAsync();
+
+            var items = raw.Select(s => new
+            {
+                id = s.Id,
+                type = MapActionToUiType(s.Action),
+                action = s.Action,
+                title = s.Action,
+                subtitle = s.Subject ?? "",
+                completed = s.Completed,
+                createdAt = s.CreatedAt
+            });
 
             return Results.Ok(items);
         });
 
-        // Список пользователей (без раскрытия хэшей паролей)
         admin.MapGet("/users", async (string? role, AppDbContext db) =>
         {
             var q = db.Users.AsNoTracking().AsQueryable();
@@ -76,8 +70,7 @@ public static class AdminEndpoints
             return Results.Ok(list);
         });
 
-        // Создание пользователя (преподавателя или студента)
-        admin.MapPost("/users", async (CreateUserDto dto, ClaimsPrincipal principal, AppDbContext db) =>
+        admin.MapPost("/users", async (CreateUserDto dto, AppDbContext db) =>
         {
             var role = (dto.Role ?? Roles.Student).Trim().ToLowerInvariant();
             if (!Roles.All.Contains(role))
@@ -120,12 +113,12 @@ public static class AdminEndpoints
             };
             db.Users.Add(user);
 
-            var roleLabel = role == Roles.Teacher ? "преподаватель" : role == Roles.Student ? "студент" : "администратор";
+            var roleLabel = role == Roles.Teacher ? "Преподаватель" : role == Roles.Student ? "Студент" : "Администратор";
             var sub = role == Roles.Student && studyGroup != null
-                ? $"{user.DisplayName} ({studyGroup})"
-                : $"{user.DisplayName} (логин: {login})";
+                ? $"{roleLabel}: {user.DisplayName} ({studyGroup})"
+                : $"{roleLabel}: {user.DisplayName} (логин: {login})";
 
-            await LogActivityAsync(db, principal.GetUserId(), "add", $"Создан {roleLabel}", sub);
+            LogStory(db, "Создание", sub);
             await db.SaveChangesAsync();
 
             return Results.Ok(new
@@ -138,8 +131,7 @@ public static class AdminEndpoints
             });
         });
 
-        // Массовый импорт студентов (за один запрос и одну чистую запись в журнале активности)
-        admin.MapPost("/users/import", async (BulkImportUsersDto dto, ClaimsPrincipal principal, AppDbContext db) =>
+        admin.MapPost("/users/import", async (BulkImportUsersDto dto, AppDbContext db) =>
         {
             if (dto.Users == null || dto.Users.Count == 0)
                 return Results.BadRequest(new { error = "Список студентов пуст." });
@@ -176,15 +168,14 @@ public static class AdminEndpoints
                     ? PasswordHasher.Generate()
                     : item.Password.Trim();
 
-                var user = new User
+                db.Users.Add(new User
                 {
                     Login = login,
                     PasswordHash = PasswordHasher.Hash(rawPassword),
                     FullName = fullName,
                     StudyGroup = studyGroup,
                     Role = Roles.Student
-                };
-                db.Users.Add(user);
+                });
 
                 if (studyGroup != null) groupsAffected.Add(studyGroup);
                 created.Add(new { login, password = rawPassword, fullName, studyGroup });
@@ -195,22 +186,14 @@ public static class AdminEndpoints
                 var groupSummary = groupsAffected.Count > 0
                     ? $" · группы: {string.Join(", ", groupsAffected.OrderBy(g => g).Take(4))}"
                     : "";
-                await LogActivityAsync(db, principal.GetUserId(), "add",
-                    "Импорт студентов",
-                    $"Добавлено: {created.Count} чел.{groupSummary}");
+                LogStory(db, "Создание", $"Импорт студентов: {created.Count} чел.{groupSummary}");
                 await db.SaveChangesAsync();
             }
 
-            return Results.Ok(new
-            {
-                createdCount = created.Count,
-                created,
-                errors
-            });
+            return Results.Ok(new { createdCount = created.Count, created, errors });
         });
 
-        // Редактирование пользователя (ФИО, логин, учебная группа)
-        admin.MapPut("/users/{id:int}", async (int id, UpdateUserDto dto, ClaimsPrincipal principal, AppDbContext db) =>
+        admin.MapPut("/users/{id:int}", async (int id, UpdateUserDto dto, AppDbContext db) =>
         {
             var user = await db.Users.FirstOrDefaultAsync(u => u.IdUser == id);
             if (user == null) return Results.NotFound(new { error = "Пользователь не найден." });
@@ -253,11 +236,8 @@ public static class AdminEndpoints
                 user.PasswordHash = PasswordHasher.Hash(dto.Password.Trim());
             }
 
-            var roleLabel = user.Role == Roles.Teacher ? "преподаватель" : "студент";
-            await LogActivityAsync(db, principal.GetUserId(), "edit",
-                $"Изменён {roleLabel}",
-                user.DisplayName + (studyGroup != null ? $" ({studyGroup})" : ""));
-
+            var roleLabel = user.Role == Roles.Teacher ? "Преподаватель" : "Студент";
+            LogStory(db, "Изменение", $"{roleLabel}: {user.DisplayName}" + (studyGroup != null ? $" ({studyGroup})" : ""));
             await db.SaveChangesAsync();
 
             return Results.Ok(new
@@ -270,28 +250,24 @@ public static class AdminEndpoints
             });
         });
 
-        // Смена / сброс пароля пользователя
-        admin.MapPut("/users/{id:int}/password",
-            async (int id, ChangePasswordDto dto, ClaimsPrincipal principal, AppDbContext db) =>
-            {
-                var user = await db.Users.FirstOrDefaultAsync(u => u.IdUser == id);
-                if (user == null) return Results.NotFound(new { error = "Пользователь не найден." });
+        admin.MapPut("/users/{id:int}/password", async (int id, ChangePasswordDto dto, AppDbContext db) =>
+        {
+            var user = await db.Users.FirstOrDefaultAsync(u => u.IdUser == id);
+            if (user == null) return Results.NotFound(new { error = "Пользователь не найден." });
 
-                var newPass = (dto.NewPassword ?? string.Empty).Trim();
-                var passErr = Validation.CheckPassword(newPass);
-                if (passErr != null) return Results.BadRequest(new { error = passErr });
+            var newPass = (dto.NewPassword ?? string.Empty).Trim();
+            var passErr = Validation.CheckPassword(newPass);
+            if (passErr != null) return Results.BadRequest(new { error = passErr });
 
-                user.PasswordHash = PasswordHasher.Hash(newPass);
+            user.PasswordHash = PasswordHasher.Hash(newPass);
 
-                var actionTitle = user.Role == Roles.Student ? "Сброшен пароль" : "Изменён пароль";
-                var roleLabel = user.Role == Roles.Teacher ? "Преподаватель" : "Студент";
-                await LogActivityAsync(db, principal.GetUserId(), "edit", actionTitle, $"{roleLabel}: {user.DisplayName}");
+            var roleLabel = user.Role == Roles.Teacher ? "Преподаватель" : "Студент";
+            LogStory(db, "Изменение", $"Пароль ({roleLabel}: {user.DisplayName})");
+            await db.SaveChangesAsync();
 
-                await db.SaveChangesAsync();
-                return Results.Ok(new { updated = true });
-            });
+            return Results.Ok(new { updated = true });
+        });
 
-        // Удаление пользователя
         admin.MapDelete("/users/{id:int}",
             async (int id, ClaimsPrincipal principal, AppDbContext db, FileStorageService storage, RealtimeHub hub) =>
             {
@@ -309,25 +285,26 @@ public static class AdminEndpoints
                 foreach (var cid in ownedChatIds)
                     await hub.EndCallAsync(cid, "Чат удалён");
 
-                var filePaths = await db.Messages
-                    .Where(m => m.IdUser == id || ownedChatIds.Contains(m.IdChat))
-                    .Where(m => m.FilePath != null)
-                    .Select(m => m.FilePath!)
-                    .ToListAsync();
+                var filesToDelete = await (
+                    from m in db.Messages
+                    where m.IdUser == id || ownedChatIds.Contains(m.IdChat)
+                    join ma in db.MessageAttachments on m.IdMessage equals ma.IdMessage
+                    join f in db.Files on ma.IdFile equals f.IdFile
+                    select f).Distinct().ToListAsync();
 
-                var roleLabel = user.Role == Roles.Teacher ? "преподаватель" : user.Role == Roles.Student ? "студент" : "пользователь";
+                var roleLabel = user.Role == Roles.Teacher ? "Преподаватель" : user.Role == Roles.Student ? "Студент" : "Пользователь";
                 var displayName = user.DisplayName;
 
                 db.Users.Remove(user);
-                await LogActivityAsync(db, principal.GetUserId(), "delete", $"Удалён {roleLabel}", displayName);
+                if (filesToDelete.Count > 0) db.Files.RemoveRange(filesToDelete);
+                LogStory(db, "Удаление", $"{roleLabel}: {displayName}");
                 await db.SaveChangesAsync();
 
-                foreach (var path in filePaths) storage.DeleteFile(path);
+                foreach (var f in filesToDelete) storage.DeleteFile(f.FilePath);
 
                 return Results.Ok(new { deleted = true });
             });
 
-        // Список учебных групп
         admin.MapGet("/study-groups", async (AppDbContext db) =>
         {
             var groups = await db.Users
@@ -339,7 +316,6 @@ public static class AdminEndpoints
             return Results.Ok(groups);
         });
 
-        // Студенты учебной группы
         admin.MapGet("/study-groups/{name}/students", async (string name, AppDbContext db) =>
         {
             var students = await db.Users
@@ -356,35 +332,32 @@ public static class AdminEndpoints
             return Results.Ok(students);
         });
 
-        // Переименование учебной группы
-        admin.MapPut("/study-groups/{name}",
-            async (string name, RenameGroupDto dto, ClaimsPrincipal principal, AppDbContext db) =>
-            {
-                var newName = Validation.NormalizeGroup(dto.NewName);
-                var grpErr = Validation.CheckStudyGroup(newName);
-                if (grpErr != null) return Results.BadRequest(new { error = grpErr });
+        admin.MapPut("/study-groups/{name}", async (string name, RenameGroupDto dto, AppDbContext db) =>
+        {
+            var newName = Validation.NormalizeGroup(dto.NewName);
+            var grpErr = Validation.CheckStudyGroup(newName);
+            if (grpErr != null) return Results.BadRequest(new { error = grpErr });
 
-                if (string.Equals(name, newName, StringComparison.Ordinal))
-                    return Results.Ok(new { renamed = 0, name = newName });
+            if (string.Equals(name, newName, StringComparison.Ordinal))
+                return Results.Ok(new { renamed = 0, name = newName });
 
-                var students = await db.Users
-                    .Where(u => u.Role == Roles.Student && u.StudyGroup == name)
-                    .ToListAsync();
+            var students = await db.Users
+                .Where(u => u.Role == Roles.Student && u.StudyGroup == name)
+                .ToListAsync();
 
-                if (students.Count == 0)
-                    return Results.NotFound(new { error = "Учебная группа не найдена." });
+            if (students.Count == 0)
+                return Results.NotFound(new { error = "Учебная группа не найдена." });
 
-                foreach (var s in students) s.StudyGroup = newName;
+            foreach (var s in students) s.StudyGroup = newName;
 
-                await LogActivityAsync(db, principal.GetUserId(), "edit", "Переименована группа", $"{name} → {newName}");
-                await db.SaveChangesAsync();
+            LogStory(db, "Изменение", $"Группа: {name} → {newName}");
+            await db.SaveChangesAsync();
 
-                return Results.Ok(new { renamed = students.Count, name = newName });
-            });
+            return Results.Ok(new { renamed = students.Count, name = newName });
+        });
 
-        // Удаление учебной группы и всех её студентов
         admin.MapDelete("/study-groups/{name}",
-            async (string name, ClaimsPrincipal principal, AppDbContext db, FileStorageService storage) =>
+            async (string name, AppDbContext db, FileStorageService storage) =>
             {
                 var students = await db.Users
                     .Where(u => u.Role == Roles.Student && u.StudyGroup == name)
@@ -394,32 +367,39 @@ public static class AdminEndpoints
                     return Results.NotFound(new { error = "Учебная группа не найдена." });
 
                 var studentIds = students.Select(s => s.IdUser).ToList();
-                var filePaths = await db.Messages
-                    .Where(m => studentIds.Contains(m.IdUser) && m.FilePath != null)
-                    .Select(m => m.FilePath!)
-                    .ToListAsync();
+                var filesToDelete = await (
+                    from m in db.Messages
+                    where studentIds.Contains(m.IdUser)
+                    join ma in db.MessageAttachments on m.IdMessage equals ma.IdMessage
+                    join f in db.Files on ma.IdFile equals f.IdFile
+                    select f).Distinct().ToListAsync();
 
                 db.Users.RemoveRange(students);
-                await LogActivityAsync(db, principal.GetUserId(), "delete", "Удалена группа",
-                    $"{name} ({students.Count} чел.)");
+                if (filesToDelete.Count > 0) db.Files.RemoveRange(filesToDelete);
+                LogStory(db, "Удаление", $"Группа: {name} ({students.Count} чел.)");
                 await db.SaveChangesAsync();
 
-                foreach (var path in filePaths) storage.DeleteFile(path);
+                foreach (var f in filesToDelete) storage.DeleteFile(f.FilePath);
 
                 return Results.Ok(new { deletedStudents = students.Count });
             });
     }
 
-    private static Task LogActivityAsync(AppDbContext db, int actorId, string type, string title, string? subtitle)
+    private static void LogStory(AppDbContext db, string action, string? subject, bool completed = true)
     {
-        db.AdminActivities.Add(new AdminActivity
+        db.Stories.Add(new StoryEntry
         {
-            IdActor = actorId > 0 ? actorId : null,
-            ActionType = type,
-            Title = title.Length > 120 ? title[..120] : title,
-            Subtitle = subtitle != null && subtitle.Length > 255 ? subtitle[..255] : subtitle,
+            Action = action,
+            Subject = subject,
+            Completed = completed,
             CreatedAt = DateTime.UtcNow
         });
-        return Task.CompletedTask;
     }
+
+    private static string MapActionToUiType(string? action) => (action ?? string.Empty).ToLowerInvariant() switch
+    {
+        var s when s.Contains("создан") || s.Contains("добав") || s.Contains("импорт") => "add",
+        var s when s.Contains("удал") => "delete",
+        _ => "edit"
+    };
 }

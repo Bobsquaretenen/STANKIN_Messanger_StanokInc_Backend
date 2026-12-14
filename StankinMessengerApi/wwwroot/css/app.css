@@ -414,3 +414,106 @@
     object-fit: contain;
     background: #0b0d12;
 }
+.call-tile-label {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    z-index: 20;
+    background: rgba(0, 0, 0, 0.68);
+    backdrop-filter: blur(8px);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* Оверлей демонстрации экрана: не перекрывает шапку (64px) и нижнюю панель управления (96px) */
+.screen-share-overlay {
+    position: fixed;
+    top: 64px;
+    left: 0;
+    right: 0;
+    bottom: 96px;
+    z-index: 100;
+    background: rgba(15, 17, 21, 0.96);
+    backdrop-filter: blur(8px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+.screen-share-overlay.flex { display: flex; }
+.screen-share-overlay.hidden { display: none !important; }
+
+.screen-share-toolbar {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 110;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.minimize-share-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.12);
+    color: #f3f4f6;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+.minimize-share-btn:hover { background: rgba(255, 255, 255, 0.24); }
+
+/* Единственная синяя кнопка «Остановить демонстрацию» в нижней панели */
+.share-btn-active {
+    width: auto !important;
+    padding: 0 16px !important;
+    gap: 8px;
+    background-color: #2563eb !important;
+    color: #ffffff !important;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4);
+}
+.share-btn-active:hover { background-color: #1d4ed8 !important; }
+
+/* Кнопка «Скрыть / Показать» для окна предпросмотра демонстрации */
+.preview-toggle-btn {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    height: 48px;
+    padding: 0 14px;
+    border-radius: 9999px;
+    background: #374151;
+    color: #f3f4f6;
+    font-size: 13px;
+    font-weight: 500;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    cursor: pointer;
+    transition: background-color 0.15s ease, transform 0.12s ease;
+    white-space: nowrap;
+}
+.preview-toggle-btn.flex { display: inline-flex; }
+.preview-toggle-btn.hidden { display: none !important; }
+.preview-toggle-btn:hover { background: #4b5563; transform: scale(1.03); }

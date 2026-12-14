@@ -15,7 +15,7 @@ public static class MessageEndpoints
 
     public static void MapMessageEndpoints(this WebApplication app)
     {
-        // Получение сообщений чата вместе со счётчиком прочтений и реакциями
+        // Получение сообщений чата с LEFT JOIN chat.message_attachments и storage.files (по README_DB.md)
         app.MapGet("/api/chats/{chatId:int}/messages",
             async (int chatId, ClaimsPrincipal principal, AppDbContext db) =>
             {
@@ -28,11 +28,15 @@ public static class MessageEndpoints
                 var membersCount = await db.ChatMembers.CountAsync(cm => cm.IdChat == chatId);
                 var totalRecipients = Math.Max(0, membersCount - 1);
 
-                var messages = await db.Messages
-                    .Where(m => m.IdChat == chatId)
-                    .OrderBy(m => m.DispatchTime)
-                    .ThenBy(m => m.IdMessage)
-                    .Select(m => new
+                var messages = await (
+                    from m in db.Messages
+                    where m.IdChat == chatId
+                    orderby m.DispatchTime, m.IdMessage
+                    join ma in db.MessageAttachments on m.IdMessage equals ma.IdMessage into maGroup
+                    from ma in maGroup.DefaultIfEmpty()
+                    join f in db.Files on ma.IdFile equals f.IdFile into fGroup
+                    from f in fGroup.DefaultIfEmpty()
+                    select new
                     {
                         m.IdMessage,
                         m.IdChat,
@@ -40,11 +44,11 @@ public static class MessageEndpoints
                         m.DispatchTime,
                         m.EditedAt,
                         m.Info,
-                        m.MsgType,
-                        m.FileName,
-                        m.FileSize,
-                        m.MimeType,
-                        HasFile = m.FilePath != null,
+                        AttachmentType = ma != null ? ma.AttachmentType : null,
+                        FileName = f != null ? f.FileName : null,
+                        FileSize = f != null ? (long?)f.FileSize : null,
+                        MimeType = f != null ? f.MimeType : null,
+                        HasFile = f != null,
                         AuthorName = db.Users.Where(u => u.IdUser == m.IdUser)
                             .Select(u => u.FullName ?? u.Login).FirstOrDefault(),
                         AuthorRole = db.Users.Where(u => u.IdUser == m.IdUser)
@@ -52,9 +56,8 @@ public static class MessageEndpoints
                     })
                     .ToListAsync();
 
-                var msgIds = messages.Select(m => m.IdMessage).ToList();
+                var msgIds = messages.Select(m => m.IdMessage).Distinct().ToList();
 
-                // Количество прочитавших по каждому сообщению (исключая самого автора)
                 var readCounts = msgIds.Count == 0
                     ? new Dictionary<int, int>()
                     : await db.MessageReads
@@ -63,7 +66,6 @@ public static class MessageEndpoints
                         .Select(g => new { IdMessage = g.Key, Count = g.Count() })
                         .ToDictionaryAsync(x => x.IdMessage, x => x.Count);
 
-                // Все реакции в чате
                 var rawReactions = msgIds.Count == 0
                     ? new()
                     : await db.MessageReactions
@@ -93,24 +95,31 @@ public static class MessageEndpoints
                               .OrderByDescending(x => x.count)
                               .ToList());
 
-                var result = messages.Select(m => new
+                var result = messages.Select(m =>
                 {
-                    idMessage = m.IdMessage,
-                    idChat = m.IdChat,
-                    idUser = m.IdUser,
-                    dispatchTime = m.DispatchTime,
-                    editedAt = m.EditedAt,
-                    info = m.Info,
-                    msgType = m.MsgType,
-                    fileName = m.FileName,
-                    fileSize = m.FileSize,
-                    mimeType = m.MimeType,
-                    fileUrl = m.HasFile ? $"/api/files/{m.IdMessage}" : null,
-                    authorName = m.AuthorName ?? "Пользователь",
-                    authorRole = m.AuthorRole ?? Roles.Student,
-                    readCount = readCounts.GetValueOrDefault(m.IdMessage, 0),
-                    totalRecipients,
-                    reactions = reactionsByMsg.TryGetValue(m.IdMessage, out var rx) ? (object)rx : Array.Empty<object>()
+                    var msgType = !string.IsNullOrEmpty(m.AttachmentType)
+                        ? m.AttachmentType!
+                        : (m.Info is "[CALL]" or "[AUDIO_CALL]" ? MessageTypes.Call : MessageTypes.Text);
+
+                    return new
+                    {
+                        idMessage = m.IdMessage,
+                        idChat = m.IdChat,
+                        idUser = m.IdUser,
+                        dispatchTime = m.DispatchTime,
+                        editedAt = m.EditedAt,
+                        info = m.Info,
+                        msgType,
+                        fileName = m.FileName,
+                        fileSize = m.FileSize,
+                        mimeType = m.MimeType,
+                        fileUrl = m.HasFile ? $"/api/files/{m.IdMessage}" : null,
+                        authorName = m.AuthorName ?? "Пользователь",
+                        authorRole = m.AuthorRole ?? Roles.Student,
+                        readCount = readCounts.GetValueOrDefault(m.IdMessage, 0),
+                        totalRecipients,
+                        reactions = reactionsByMsg.TryGetValue(m.IdMessage, out var rx) ? (object)rx : Array.Empty<object>()
+                    };
                 });
 
                 return Results.Ok(result);
@@ -139,7 +148,6 @@ public static class MessageEndpoints
                     IdChat = dto.IdChat,
                     IdUser = userId,
                     Info = text,
-                    MsgType = MessageTypes.Text,
                     DispatchTime = DateTime.UtcNow
                 };
                 db.Messages.Add(msg);
@@ -151,7 +159,7 @@ public static class MessageEndpoints
                 return Results.Ok(new { idMessage = msg.IdMessage });
             }).RequireAuthorization();
 
-        // Загрузка и отправка файла / фото / видео / голосового сообщения (до 50 МБ)
+        // Загрузка файла/фото/видео/голосового (до 50 МБ): storage.files + chat.message + chat.message_attachments
         app.MapPost("/api/chats/{chatId:int}/upload",
             async (int chatId, HttpRequest request, ClaimsPrincipal principal, AppDbContext db,
                    FileStorageService storage, ChatNotifier notifier) =>
@@ -177,23 +185,40 @@ public static class MessageEndpoints
                 if (caption.Length > Validation.MaxMessageLength)
                     return Results.BadRequest(new { error = "Подпись слишком длинная." });
 
+                int? durationSec = int.TryParse(form["durationSec"].FirstOrDefault(), out var dur) && dur >= 0 ? dur : null;
+
                 var (stored, error) = await storage.SaveAsync(chatId, file, kind);
                 if (error != null || stored == null)
                     return Results.BadRequest(new { error = error ?? "Ошибка загрузки файла." });
+
+                var storedFileEntity = new StoredFile
+                {
+                    IdUserUploader = userId,
+                    FilePath = stored.RelativePath,
+                    FileName = stored.FileName,
+                    MimeType = stored.MimeType.Length > 100 ? stored.MimeType[..100] : stored.MimeType,
+                    FileSize = stored.FileSize,
+                    DurationSec = durationSec,
+                    CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
+                };
+                db.Files.Add(storedFileEntity);
 
                 var msg = new Message
                 {
                     IdChat = chatId,
                     IdUser = userId,
                     Info = caption,
-                    MsgType = stored.MsgType,
-                    FileName = stored.FileName,
-                    FilePath = stored.RelativePath,
-                    FileSize = stored.FileSize,
-                    MimeType = stored.MimeType,
                     DispatchTime = DateTime.UtcNow
                 };
                 db.Messages.Add(msg);
+                await db.SaveChangesAsync();
+
+                db.MessageAttachments.Add(new MessageAttachment
+                {
+                    IdMessage = msg.IdMessage,
+                    IdFile = storedFileEntity.IdFile,
+                    AttachmentType = stored.MsgType
+                });
                 await db.SaveChangesAsync();
 
                 await notifier.ChatUpdatedAsync(chatId, "new_message");
@@ -202,10 +227,11 @@ public static class MessageEndpoints
                 return Results.Ok(new
                 {
                     idMessage = msg.IdMessage,
-                    msgType = msg.MsgType,
-                    fileName = msg.FileName,
-                    fileSize = msg.FileSize,
-                    mimeType = msg.MimeType,
+                    idFile = storedFileEntity.IdFile,
+                    msgType = stored.MsgType,
+                    fileName = storedFileEntity.FileName,
+                    fileSize = storedFileEntity.FileSize,
+                    mimeType = storedFileEntity.MimeType,
                     fileUrl = $"/api/files/{msg.IdMessage}"
                 });
             })
@@ -213,31 +239,44 @@ public static class MessageEndpoints
             .DisableAntiforgery()
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(Validation.MaxFileSize + 2 * 1024 * 1024));
 
-        // Скачивание / воспроизведение вложения с проверкой JWT и доступа к чату
+        // Скачивание / потоковое воспроизведение вложения из storage.files по id_message
         app.MapGet("/api/files/{messageId:int}",
             async (int messageId, bool? download, HttpContext ctx, ClaimsPrincipal principal,
                    AppDbContext db, FileStorageService storage) =>
             {
-                var msg = await db.Messages.AsNoTracking().FirstOrDefaultAsync(m => m.IdMessage == messageId);
-                if (msg == null || string.IsNullOrEmpty(msg.FilePath))
+                var record = await (
+                    from m in db.Messages.AsNoTracking()
+                    where m.IdMessage == messageId
+                    join ma in db.MessageAttachments.AsNoTracking() on m.IdMessage equals ma.IdMessage
+                    join f in db.Files.AsNoTracking() on ma.IdFile equals f.IdFile
+                    select new
+                    {
+                        m.IdChat,
+                        ma.AttachmentType,
+                        f.FilePath,
+                        f.FileName,
+                        f.MimeType
+                    }).FirstOrDefaultAsync();
+
+                if (record == null || string.IsNullOrEmpty(record.FilePath))
                     return Results.NotFound(new { error = "Файл не найден." });
 
-                var access = await ChatAccess.GetAsync(db, msg.IdChat, principal.GetUserId(), principal.GetRole());
+                var access = await ChatAccess.GetAsync(db, record.IdChat, principal.GetUserId(), principal.GetRole());
                 if (access == null || !access.CanRead(principal.GetRole()))
                     return Results.Forbid();
 
-                var fullPath = storage.ResolveFullPath(msg.FilePath);
+                var fullPath = storage.ResolveFullPath(record.FilePath);
                 if (fullPath == null) return Results.NotFound(new { error = "Файл отсутствует на диске." });
 
                 ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
-                var mime = string.IsNullOrWhiteSpace(msg.MimeType) ? "application/octet-stream" : msg.MimeType;
+                var mime = string.IsNullOrWhiteSpace(record.MimeType) ? "application/octet-stream" : record.MimeType;
 
                 var forceDownload = download == true ||
-                                    msg.MsgType == MessageTypes.File ||
+                                    record.AttachmentType == MessageTypes.File ||
                                     mime.Equals("image/svg+xml", StringComparison.OrdinalIgnoreCase);
 
                 return forceDownload
-                    ? Results.File(fullPath, mime, fileDownloadName: msg.FileName ?? "file", enableRangeProcessing: true)
+                    ? Results.File(fullPath, mime, fileDownloadName: record.FileName ?? "file", enableRangeProcessing: true)
                     : Results.File(fullPath, mime, enableRangeProcessing: true);
             }).RequireAuthorization();
 
@@ -248,11 +287,12 @@ public static class MessageEndpoints
                 var msg = await db.Messages.FirstOrDefaultAsync(m => m.IdMessage == messageId);
                 if (msg == null) return Results.NotFound(new { error = "Сообщение не найдено." });
                 if (msg.IdUser != principal.GetUserId()) return Results.Forbid();
-                if (msg.MsgType == MessageTypes.Call)
+                if (msg.Info is "[CALL]" or "[AUDIO_CALL]")
                     return Results.BadRequest(new { error = "Нельзя редактировать уведомление о звонке." });
 
+                var hasAttachment = await db.MessageAttachments.AnyAsync(a => a.IdMessage == messageId);
                 var text = (dto.Info ?? string.Empty).Trim();
-                if (msg.MsgType == MessageTypes.Text && text.Length == 0)
+                if (!hasAttachment && text.Length == 0)
                     return Results.BadRequest(new { error = "Текст сообщения не может быть пустым." });
                 if (text.Length > Validation.MaxMessageLength)
                     return Results.BadRequest(new { error = "Сообщение слишком длинное." });
@@ -267,7 +307,7 @@ public static class MessageEndpoints
                 return Results.Ok(new { idMessage = msg.IdMessage, info = msg.Info, editedAt = msg.EditedAt });
             }).RequireAuthorization();
 
-        // Удаление сообщения (своё или любое для преподавателя/админа)
+        // Удаление сообщения + очистка связанных файлов в storage.files и на диске
         app.MapDelete("/api/messages/{messageId:int}",
             async (int messageId, ClaimsPrincipal principal, AppDbContext db,
                    FileStorageService storage, ChatNotifier notifier) =>
@@ -282,20 +322,25 @@ public static class MessageEndpoints
 
                 if (msg.IdUser != userId && !access.CanModerate) return Results.Forbid();
 
-                var filePath = msg.FilePath;
-                var chatId = msg.IdChat;
+                var attachedFiles = await (
+                    from ma in db.MessageAttachments
+                    where ma.IdMessage == messageId
+                    join f in db.Files on ma.IdFile equals f.IdFile
+                    select f).ToListAsync();
 
+                var chatId = msg.IdChat;
                 db.Messages.Remove(msg);
+                if (attachedFiles.Count > 0) db.Files.RemoveRange(attachedFiles);
                 await db.SaveChangesAsync();
 
-                if (!string.IsNullOrEmpty(filePath)) storage.DeleteFile(filePath);
+                foreach (var f in attachedFiles) storage.DeleteFile(f.FilePath);
                 await notifier.ChatUpdatedAsync(chatId, "deleted");
                 await notifier.ChatListChangedAsync(chatId);
 
                 return Results.Ok(new { deleted = true });
             }).RequireAuthorization();
 
-        // Отметка сообщений чата как прочитанных текущим пользователем
+        // Отметка прочтения сообщений (chat.message_reads)
         app.MapPost("/api/chats/{chatId:int}/read",
             async (int chatId, MarkReadDto? dto, ClaimsPrincipal principal, AppDbContext db, ChatNotifier notifier) =>
             {
@@ -318,31 +363,25 @@ public static class MessageEndpoints
 
                 if (unreadIds.Count == 0) return Results.Ok(new { marked = 0 });
 
-                var now = DateTime.UtcNow;
+                var nowUnspecified = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
                 foreach (var mid in unreadIds)
                 {
                     db.MessageReads.Add(new MessageRead
                     {
                         IdMessage = mid,
                         IdUser = userId,
-                        ReadAt = now
+                        ReadAt = nowUnspecified
                     });
                 }
 
-                try
-                {
-                    await db.SaveChangesAsync();
-                }
-                catch (DbUpdateException)
-                {
-                    // Параллельный запрос уже вставил часть отметок — игнорируем дубликат
-                }
+                try { await db.SaveChangesAsync(); }
+                catch (DbUpdateException) { /* параллельный запрос уже отметил прочтение */ }
 
                 await notifier.ChatUpdatedAsync(chatId, "read");
                 return Results.Ok(new { marked = unreadIds.Count });
             }).RequireAuthorization();
 
-        // Подробный отчёт «Кто прочитал / кто не прочитал» по конкретному сообщению
+        // Подробный отчёт «Кто прочитал / кто не прочитал»
         app.MapGet("/api/messages/{messageId:int}/reads",
             async (int messageId, ClaimsPrincipal principal, AppDbContext db) =>
             {
@@ -353,8 +392,6 @@ public static class MessageEndpoints
                 var role = principal.GetRole();
                 var access = await ChatAccess.GetAsync(db, msg.IdChat, userId, role);
                 if (access == null || !access.CanRead(role)) return Results.Forbid();
-
-                // Просмотр детального списка прочитавших доступен автору сообщения, преподавателю и админу
                 if (msg.IdUser != userId && !access.CanModerate) return Results.Forbid();
 
                 var allRecipients = await db.ChatMembers
@@ -372,7 +409,9 @@ public static class MessageEndpoints
 
                 var reads = await db.MessageReads
                     .Where(r => r.IdMessage == messageId)
-                    .ToDictionaryAsync(r => r.IdUser, r => r.ReadAt);
+                    .ToDictionaryAsync(
+                        r => r.IdUser,
+                        r => r.ReadAt.HasValue ? DateTime.SpecifyKind(r.ReadAt.Value, DateTimeKind.Utc) : DateTime.UtcNow);
 
                 var readers = allRecipients
                     .Where(u => reads.ContainsKey(u.IdUser))
@@ -412,7 +451,9 @@ public static class MessageEndpoints
                 });
             }).RequireAuthorization();
 
-        // Переключение реакции (эмодзи) на сообщение
+        // Реакции на сообщения (chat.message_reactions):
+        // студент — максимум 1 реакция на сообщение (новая заменяет предыдущую);
+        // преподаватель/админ — максимум 3 реакции (при 4-й удаляется самая старая).
         app.MapPost("/api/messages/{messageId:int}/reactions",
             async (int messageId, ToggleReactionDto dto, ClaimsPrincipal principal, AppDbContext db, ChatNotifier notifier) =>
             {
@@ -428,15 +469,31 @@ public static class MessageEndpoints
                 var access = await ChatAccess.GetAsync(db, msg.IdChat, userId, role);
                 if (access == null || !access.CanRead(role)) return Results.Forbid();
 
-                var existing = await db.MessageReactions.FindAsync(messageId, userId, emoji);
+                var userReactions = await db.MessageReactions
+                    .Where(r => r.IdMessage == messageId && r.IdUser == userId)
+                    .OrderBy(r => r.CreatedAt)
+                    .ToListAsync();
+
+                var existing = userReactions.FirstOrDefault(r => r.Emoji == emoji);
+                var removedEmojis = new List<string>();
                 bool added;
+
                 if (existing != null)
                 {
                     db.MessageReactions.Remove(existing);
+                    removedEmojis.Add(existing.Emoji);
                     added = false;
                 }
                 else
                 {
+                    var maxAllowed = Roles.IsStaff(role) ? 3 : 1;
+                    var toRemoveCount = Math.Max(0, userReactions.Count - (maxAllowed - 1));
+                    for (int i = 0; i < toRemoveCount; i++)
+                    {
+                        db.MessageReactions.Remove(userReactions[i]);
+                        removedEmojis.Add(userReactions[i].Emoji);
+                    }
+
                     db.MessageReactions.Add(new MessageReaction
                     {
                         IdMessage = messageId,
@@ -450,7 +507,13 @@ public static class MessageEndpoints
                 await db.SaveChangesAsync();
                 await notifier.ChatUpdatedAsync(msg.IdChat, "reaction");
 
-                return Results.Ok(new { idMessage = messageId, emoji, added });
+                return Results.Ok(new
+                {
+                    idMessage = messageId,
+                    emoji,
+                    added,
+                    removedEmojis
+                });
             }).RequireAuthorization();
     }
 }

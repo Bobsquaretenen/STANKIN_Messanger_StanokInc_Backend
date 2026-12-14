@@ -10,7 +10,6 @@ public static class ChatEndpoints
 {
     public static void MapChatEndpoints(this WebApplication app)
     {
-        // Список чатов пользователя (совместим с /api/users/{userId}/chats и коротким /api/chats)
         app.MapGet("/api/users/{userId:int}/chats",
             async (int userId, ClaimsPrincipal principal, AppDbContext db, RealtimeHub hub) =>
             {
@@ -26,7 +25,7 @@ public static class ChatEndpoints
                 Results.Ok(await LoadUserChatsAsync(principal.GetUserId(), db, hub)))
            .RequireAuthorization();
 
-        // Глобальный поиск по чатам и сообщениям пользователя
+        // Глобальный поиск по чатам, сообщениям и именам вложенных файлов (LEFT JOIN message_attachments + storage.files)
         app.MapGet("/api/chats/search", async (string? q, ClaimsPrincipal principal, AppDbContext db) =>
         {
             var query = (q ?? string.Empty).Trim();
@@ -46,36 +45,41 @@ public static class ChatEndpoints
                 {
                     idChat = c.IdChat,
                     title = c.Title,
-                    isOpen = c.IsOpen,
+                    isOpen = c.IsOpenNullable ?? true,
                     membersCount = db.ChatMembers.Count(cm => cm.IdChat == c.IdChat)
                 })
                 .Take(20)
                 .ToListAsync();
 
-            var matchingMessages = await db.Messages
-                .Where(m => myChatIds.Contains(m.IdChat) &&
-                            (EF.Functions.ILike(m.Info, pattern) ||
-                             (m.FileName != null && EF.Functions.ILike(m.FileName, pattern))))
-                .OrderByDescending(m => m.DispatchTime)
-                .Take(30)
-                .Select(m => new
+            var matchingMessages = await (
+                from m in db.Messages
+                where myChatIds.Contains(m.IdChat)
+                join ma in db.MessageAttachments on m.IdMessage equals ma.IdMessage into maGroup
+                from ma in maGroup.DefaultIfEmpty()
+                join f in db.Files on ma.IdFile equals f.IdFile into fGroup
+                from f in fGroup.DefaultIfEmpty()
+                where EF.Functions.ILike(m.Info, pattern) || (f != null && EF.Functions.ILike(f.FileName, pattern))
+                orderby m.DispatchTime descending
+                select new
                 {
                     idMessage = m.IdMessage,
                     idChat = m.IdChat,
                     chatTitle = db.GroupChats.Where(c => c.IdChat == m.IdChat).Select(c => c.Title).FirstOrDefault(),
                     info = m.Info,
-                    fileName = m.FileName,
-                    msgType = m.MsgType,
+                    fileName = f != null ? f.FileName : null,
+                    msgType = ma != null ? ma.AttachmentType
+                        : (m.Info == "[CALL]" || m.Info == "[AUDIO_CALL]" ? MessageTypes.Call : MessageTypes.Text),
                     dispatchTime = m.DispatchTime,
                     authorName = db.Users.Where(u => u.IdUser == m.IdUser)
                         .Select(u => u.FullName ?? u.Login).FirstOrDefault()
                 })
+                .Take(30)
                 .ToListAsync();
 
             return Results.Ok(new { chats = matchingChats, messages = matchingMessages });
         }).RequireAuthorization();
 
-        // Список учебных групп (для создания чатов преподавателем)
+        // Учебные группы
         app.MapGet("/api/study-groups", async (ClaimsPrincipal principal, AppDbContext db) =>
         {
             if (!Roles.IsStaff(principal.GetRole())) return Results.Forbid();
@@ -106,7 +110,7 @@ public static class ChatEndpoints
             return Results.Ok(students);
         }).RequireAuthorization();
 
-        // Создание группового чата (только преподаватель или администратор)
+        // Создание группового чата
         app.MapPost("/api/chats", async (CreateChatDto dto, ClaimsPrincipal principal, AppDbContext db, ChatNotifier notifier) =>
         {
             if (!Roles.IsStaff(principal.GetRole())) return Results.Forbid();
@@ -120,8 +124,7 @@ public static class ChatEndpoints
             {
                 Title = title,
                 IdOwner = ownerId,
-                IsOpen = dto.IsOpen,
-                CreatedAt = DateTime.UtcNow
+                IsOpen = dto.IsOpen
             };
             db.GroupChats.Add(chat);
             await db.SaveChangesAsync();
@@ -191,7 +194,7 @@ public static class ChatEndpoints
                 });
             }).RequireAuthorization();
 
-        // Удаление чата
+        // Удаление чата + очистка связанных файлов из storage.files и с диска
         app.MapDelete("/api/chats/{chatId:int}",
             async (int chatId, ClaimsPrincipal principal, AppDbContext db, FileStorageService storage, RealtimeHub hub, ChatNotifier notifier) =>
             {
@@ -200,23 +203,29 @@ public static class ChatEndpoints
                 if (!access.CanModerate) return Results.Forbid();
 
                 var memberIds = await ChatAccess.GetMemberIdsAsync(db, chatId);
-                var filePaths = await db.Messages
-                    .Where(m => m.IdChat == chatId && m.FilePath != null)
-                    .Select(m => m.FilePath!)
+
+                var filesToDelete = await (
+                    from m in db.Messages
+                    where m.IdChat == chatId
+                    join ma in db.MessageAttachments on m.IdMessage equals ma.IdMessage
+                    join f in db.Files on ma.IdFile equals f.IdFile
+                    select f)
+                    .Distinct()
                     .ToListAsync();
 
                 await hub.EndCallAsync(chatId, "Чат был удалён");
 
                 db.GroupChats.Remove(access.Chat);
+                if (filesToDelete.Count > 0) db.Files.RemoveRange(filesToDelete);
                 await db.SaveChangesAsync();
 
-                foreach (var path in filePaths) storage.DeleteFile(path);
+                foreach (var f in filesToDelete) storage.DeleteFile(f.FilePath);
                 await notifier.ChatListChangedAsync(memberIds);
 
                 return Results.Ok(new { deleted = true });
             }).RequireAuthorization();
 
-        // Добавление учебных групп в существующий чат
+        // Добавление учебных групп в чат
         app.MapPost("/api/chats/{chatId:int}/study-groups",
             async (int chatId, AddGroupsDto dto, ClaimsPrincipal principal, AppDbContext db, ChatNotifier notifier) =>
             {
@@ -315,9 +324,8 @@ public static class ChatEndpoints
                 return Results.Ok(new { ok = true });
             }).RequireAuthorization();
 
-        // ========== Аудио- и видеозвонки ==========
+        // ========== Аудио- и видеозвонки + посещаемость ==========
 
-        // Инициировать звонок может ТОЛЬКО преподаватель (или администратор)
         app.MapPost("/api/chats/{chatId:int}/call/start",
             async (int chatId, StartCallDto? dto, ClaimsPrincipal principal, AppDbContext db, RealtimeHub hub, ChatNotifier notifier) =>
             {
@@ -343,7 +351,6 @@ public static class ChatEndpoints
                     {
                         IdChat = chatId,
                         IdUser = userId,
-                        MsgType = MessageTypes.Call,
                         Info = mode == "audio" ? "[AUDIO_CALL]" : "[CALL]",
                         DispatchTime = DateTime.UtcNow
                     });
@@ -399,7 +406,6 @@ public static class ChatEndpoints
                 });
             }).RequireAuthorization();
 
-        // Отметка посещаемости студентом во время активного звонка
         app.MapPost("/api/chats/{chatId:int}/call/attendance",
             async (int chatId, ClaimsPrincipal principal, AppDbContext db, RealtimeHub hub) =>
             {
@@ -421,7 +427,6 @@ public static class ChatEndpoints
                     CheckedInAt = DateTime.UtcNow
                 });
 
-                // Уведомляем преподавателя/участников об обновлении посещаемости по WebSocket
                 var memberIds = await ChatAccess.GetMemberIdsAsync(db, chatId);
                 await hub.SendToUsersAsync(memberIds, new
                 {
@@ -432,14 +437,9 @@ public static class ChatEndpoints
                     checkedInAt = rec.CheckedInAt
                 });
 
-                return Results.Ok(new
-                {
-                    checkedIn = true,
-                    checkedInAt = rec.CheckedInAt
-                });
+                return Results.Ok(new { checkedIn = true, checkedInAt = rec.CheckedInAt });
             }).RequireAuthorization();
 
-        // Просмотр таблицы посещаемости звонка (доступно преподавателю/админу и для проверки своего статуса студентом)
         app.MapGet("/api/chats/{chatId:int}/call/attendance",
             async (int chatId, ClaimsPrincipal principal, AppDbContext db, RealtimeHub hub) =>
             {
@@ -455,11 +455,7 @@ public static class ChatEndpoints
                 if (!access.CanModerate)
                 {
                     var mine = attendanceMap.TryGetValue(userId, out var r) ? r : null;
-                    return Results.Ok(new
-                    {
-                        checkedIn = mine != null,
-                        checkedInAt = mine?.CheckedInAt
-                    });
+                    return Results.Ok(new { checkedIn = mine != null, checkedInAt = mine?.CheckedInAt });
                 }
 
                 var students = await db.ChatMembers
@@ -516,14 +512,23 @@ public static class ChatEndpoints
                 c.IdChat,
                 c.Title,
                 c.IdOwner,
-                c.IsOpen,
-                c.CreatedAt,
+                IsOpen = c.IsOpenNullable ?? true,
                 MembersCount = db.ChatMembers.Count(cm => cm.IdChat == c.IdChat),
-                LastMsg = db.Messages
-                    .Where(m => m.IdChat == c.IdChat)
-                    .OrderByDescending(m => m.DispatchTime)
-                    .Select(m => new { m.Info, m.MsgType, m.FileName, m.DispatchTime })
-                    .FirstOrDefault(),
+                LastMsg = (
+                    from m in db.Messages
+                    where m.IdChat == c.IdChat
+                    orderby m.DispatchTime descending, m.IdMessage descending
+                    join ma in db.MessageAttachments on m.IdMessage equals ma.IdMessage into maGroup
+                    from ma in maGroup.DefaultIfEmpty()
+                    join f in db.Files on ma.IdFile equals f.IdFile into fGroup
+                    from f in fGroup.DefaultIfEmpty()
+                    select new
+                    {
+                        m.Info,
+                        m.DispatchTime,
+                        AttachmentType = ma != null ? ma.AttachmentType : null,
+                        FileName = f != null ? f.FileName : null
+                    }).FirstOrDefault(),
                 UnreadCount = db.Messages
                     .Count(m => m.IdChat == c.IdChat &&
                                 m.IdUser != userId &&
@@ -532,19 +537,28 @@ public static class ChatEndpoints
             .ToListAsync();
 
         return chats
-            .OrderByDescending(c => c.LastMsg?.DispatchTime ?? c.CreatedAt)
+            .OrderByDescending(c => c.LastMsg?.DispatchTime ?? DateTime.MinValue)
+            .ThenByDescending(c => c.IdChat)
             .Select(c =>
             {
                 var call = hub.GetCall(c.IdChat);
-                string? preview = c.LastMsg == null ? null : c.LastMsg.MsgType switch
+                string? preview = null;
+                if (c.LastMsg != null)
                 {
-                    MessageTypes.Image => "📷 Фото",
-                    MessageTypes.Video => "🎬 Видео",
-                    MessageTypes.Voice => "🎤 Голосовое сообщение",
-                    MessageTypes.File => $"📎 {c.LastMsg.FileName ?? "Файл"}",
-                    MessageTypes.Call => c.LastMsg.Info == "[AUDIO_CALL]" ? "📞 Голосовой звонок" : "📹 Видеозвонок",
-                    _ => c.LastMsg.Info
-                };
+                    preview = c.LastMsg.AttachmentType switch
+                    {
+                        MessageTypes.Image => "📷 Фото",
+                        MessageTypes.Video => "🎬 Видео",
+                        MessageTypes.Voice or MessageTypes.Audio => "🎤 Голосовое сообщение",
+                        MessageTypes.File => $"📎 {c.LastMsg.FileName ?? "Файл"}",
+                        _ => c.LastMsg.Info switch
+                        {
+                            "[AUDIO_CALL]" => "📞 Голосовой звонок",
+                            "[CALL]" => "📹 Видеозвонок",
+                            _ => c.LastMsg.Info
+                        }
+                    };
+                }
 
                 return (object)new
                 {

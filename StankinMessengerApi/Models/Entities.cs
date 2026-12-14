@@ -15,7 +15,8 @@ public static class Roles
     public static bool IsStaff(string? role) => role is Admin or Teacher;
 }
 
-[Table("users")]
+/// <summary>Схема identity: таблица пользователей.</summary>
+[Table("users", Schema = "identity")]
 public class User
 {
     [Key, Column("id_user")] public int IdUser { get; set; }
@@ -33,7 +34,8 @@ public class User
     [NotMapped] public string DisplayName => string.IsNullOrWhiteSpace(FullName) ? Login : FullName!;
 }
 
-[Table("group_chat")]
+/// <summary>Схема chat: групповые чаты.</summary>
+[Table("group_chat", Schema = "chat")]
 public class GroupChat
 {
     [Key, Column("id_chat")] public int IdChat { get; set; }
@@ -42,32 +44,40 @@ public class GroupChat
     [Column("rules")] public string? Rules { get; set; }
 
     /// <summary>false — режим «Только для чтения»: студенты не могут писать.</summary>
-    [Column("is_open")] public bool IsOpen { get; set; } = true;
+    [Column("is_open")] public bool? IsOpenNullable { get; set; } = true;
 
-    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    [NotMapped]
+    public bool IsOpen
+    {
+        get => IsOpenNullable ?? true;
+        set => IsOpenNullable = value;
+    }
 }
 
-[Table("chat_members")]
+/// <summary>Схема chat: участники чатов.</summary>
+[Table("chat_members", Schema = "chat")]
 public class ChatMember
 {
     [Column("id_user")] public int IdUser { get; set; }
     [Column("id_chat")] public int IdChat { get; set; }
 }
 
-/// <summary>Типы сообщений.</summary>
+/// <summary>Типы сообщений / вложений (соответствуют chk_attachment_type в БД).</summary>
 public static class MessageTypes
 {
     public const string Text = "text";
     public const string Image = "image";
     public const string Video = "video";
-    public const string File = "file";
+    public const string Audio = "audio";
     public const string Voice = "voice";
+    public const string File = "file";
     public const string Call = "call";
 
-    public static bool HasFile(string type) => type is Image or Video or File or Voice;
+    public static bool IsAttachment(string type) => type is Image or Video or Audio or Voice or File;
 }
 
-[Table("message")]
+/// <summary>Схема chat: текстовые сообщения и привязка к вложениям.</summary>
+[Table("message", Schema = "chat")]
 public class Message
 {
     [Key, Column("id_message")] public int IdMessage { get; set; }
@@ -75,28 +85,53 @@ public class Message
     [Column("id_user")] public int IdUser { get; set; }
     [Column("dispatch_time")] public DateTime DispatchTime { get; set; } = DateTime.UtcNow;
     [Column("info")] public string Info { get; set; } = string.Empty;
-
-    [Column("msg_type")] public string MsgType { get; set; } = MessageTypes.Text;
-    [Column("file_name")] public string? FileName { get; set; }
-    [Column("file_path")] public string? FilePath { get; set; }
-    [Column("file_size")] public long? FileSize { get; set; }
-    [Column("mime_type")] public string? MimeType { get; set; }
     [Column("edited_at")] public DateTime? EditedAt { get; set; }
 
     [ForeignKey(nameof(IdUser))] public User? Author { get; set; }
 }
 
-[Table("message_reads")]
+/// <summary>Схема storage: метаданные загруженных файлов.</summary>
+[Table("files", Schema = "storage")]
+public class StoredFile
+{
+    [Key, Column("id_file")] public long IdFile { get; set; }
+    [Column("id_user_uploader")] public int? IdUserUploader { get; set; }
+    [Column("file_path")] public string FilePath { get; set; } = string.Empty;
+    [Column("file_name")] public string FileName { get; set; } = string.Empty;
+    [Column("mime_type")] public string MimeType { get; set; } = "application/octet-stream";
+    [Column("file_size")] public long FileSize { get; set; }
+    [Column("duration_sec")] public int? DurationSec { get; set; }
+
+    [Column("created_at", TypeName = "timestamp without time zone")]
+    public DateTime? CreatedAt { get; set; } = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+}
+
+/// <summary>Схема chat: связь сообщений с файлами (LEFT JOIN по README_DB.md).</summary>
+[Table("message_attachments", Schema = "chat")]
+public class MessageAttachment
+{
+    [Column("id_message")] public int IdMessage { get; set; }
+    [Column("id_file")] public long IdFile { get; set; }
+    [Column("attachment_type")] public string AttachmentType { get; set; } = MessageTypes.File;
+
+    [ForeignKey(nameof(IdFile))] public StoredFile? File { get; set; }
+}
+
+/// <summary>Схема chat: отметки о прочтении сообщений.</summary>
+[Table("message_reads", Schema = "chat")]
 public class MessageRead
 {
     [Column("id_message")] public int IdMessage { get; set; }
     [Column("id_user")] public int IdUser { get; set; }
-    [Column("read_at")] public DateTime ReadAt { get; set; } = DateTime.UtcNow;
+
+    [Column("read_at", TypeName = "timestamp without time zone")]
+    public DateTime? ReadAt { get; set; } = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
 
     [ForeignKey(nameof(IdUser))] public User? User { get; set; }
 }
 
-[Table("message_reactions")]
+/// <summary>Схема chat: реакции на сообщения.</summary>
+[Table("message_reactions", Schema = "chat")]
 public class MessageReaction
 {
     [Column("id_message")] public int IdMessage { get; set; }
@@ -107,13 +142,18 @@ public class MessageReaction
     [ForeignKey(nameof(IdUser))] public User? User { get; set; }
 }
 
-[Table("admin_activity")]
-public class AdminActivity
+/// <summary>Схема storage: журнал последних действий администратора (storage.story).</summary>
+[Table("story", Schema = "storage")]
+public class StoryEntry
 {
-    [Key, Column("id_activity")] public int IdActivity { get; set; }
-    [Column("id_actor")] public int? IdActor { get; set; }
-    [Column("action_type")] public string ActionType { get; set; } = "edit";
-    [Column("title")] public string Title { get; set; } = string.Empty;
-    [Column("subtitle")] public string? Subtitle { get; set; }
+    [Key, Column("id")] public int Id { get; set; }
+
+    /// <summary>'Создание' | 'Изменение' | 'Удаление'</summary>
+    [Column("action")] public string Action { get; set; } = "Изменение";
+
+    /// <summary>Объект действия (например, 'Преподаватель: Петров П.П.' или 'Группа: ИДБ-24-18').</summary>
+    [Column("subject")] public string? Subject { get; set; }
+
+    [Column("completed")] public bool Completed { get; set; } = true;
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

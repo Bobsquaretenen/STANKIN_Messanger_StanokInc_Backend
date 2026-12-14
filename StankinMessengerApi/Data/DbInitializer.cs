@@ -7,16 +7,15 @@ namespace StankinMessengerApi.Data;
 
 /// <summary>
 /// Подготовка базы данных при старте приложения:
-/// 1) создаёт БД, если её нет;
-/// 2) применяет идемпотентный скрипт схемы (Data/Sql/schema.sql);
-/// 3) создаёт учётную запись администратора и (опционально) демо-данные.
+/// 1) создаёт БД, если её нет (для локального PostgreSQL);
+/// 2) применяет идемпотентный 3-схемный скрипт (identity, chat, storage);
+/// 3) создаёт учётную запись администратора и демо-данные (если БД пустая).
 /// </summary>
 public static class DbInitializer
 {
     public static async Task InitializeAsync(IServiceProvider services, IConfiguration config, ILogger logger)
     {
-        var connectionString = config.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("Не задана строка подключения ConnectionStrings:DefaultConnection.");
+        var connectionString = ConnectionStringHelper.Resolve(config);
 
         await EnsureDatabaseExistsAsync(connectionString, logger);
         await ApplySchemaAsync(connectionString, logger);
@@ -39,7 +38,7 @@ public static class DbInitializer
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InvalidCatalogName)
         {
             var builder = new NpgsqlConnectionStringBuilder(connectionString);
-            var dbName = builder.Database ?? "messenger";
+            var dbName = builder.Database ?? "stankin_messenger";
             builder.Database = "postgres";
 
             logger.LogWarning("База данных {Db} не найдена — создаём её.", dbName);
@@ -69,7 +68,7 @@ public static class DbInitializer
             await cmd.ExecuteNonQueryAsync();
         }
         await tx.CommitAsync();
-        logger.LogInformation("Схема базы данных проверена и актуальна.");
+        logger.LogInformation("Схемы базы данных (identity, chat, storage) проверены и актуальны.");
     }
 
     private static async Task SeedAdminAsync(AppDbContext db, IConfiguration config, ILogger logger)
@@ -143,11 +142,11 @@ public static class DbInitializer
             Info = "Добрый день! Это учебный чат группы ИДБ-24-18. Здесь будут публиковаться материалы и объявления."
         });
 
-        db.AdminActivities.Add(new AdminActivity
+        db.Stories.Add(new StoryEntry
         {
-            ActionType = "add",
-            Title = "Инициализация базы данных",
-            Subtitle = "Созданы группы ИДБ-24-18, ИДБ-24-19 и тестовые аккаунты",
+            Action = "Создание",
+            Subject = "Инициализация БД: группы ИДБ-24-18, ИДБ-24-19 и тестовые аккаунты",
+            Completed = true,
             CreatedAt = DateTime.UtcNow
         });
 

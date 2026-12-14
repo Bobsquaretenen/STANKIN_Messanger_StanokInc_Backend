@@ -1,9 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using StankinMessengerApi;
+using System.Web;
 
 var builder = WebApplication.CreateBuilder(args);
-
-using System.Web;
 
 static string ToNpgsql(string raw)
 {

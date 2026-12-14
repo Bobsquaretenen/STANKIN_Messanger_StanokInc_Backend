@@ -15,5 +15,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 COPY --from=build /app/publish .
 
+ENV ASPNETCORE_URLS=http://+:${PORT:-10000}
+
 # Указываем точку входа (замените имя DLL на ваше)
 ENTRYPOINT ["dotnet", "StankinMessengerApi.dll"]

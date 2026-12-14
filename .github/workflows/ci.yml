@@ -1,0 +1,52 @@
+name: CI/CD — STANKIN Messenger
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  build-and-verify:
+    name: Build .NET 10 & Verify SQL/Docker
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore NuGet dependencies
+        run: dotnet restore StankinMessenger.sln
+
+      - name: Build (Release)
+        run: dotnet build StankinMessenger.sln --configuration Release --no-restore
+
+      - name: Publish artifact check
+        run: dotnet publish StankinMessengerApi/StankinMessengerApi.csproj -c Release -o ./publish_check --no-build
+
+      - name: Verify Docker image builds cleanly
+        run: docker build -t stankin-messenger:ci .
+
+  deploy-render:
+    name: Deploy to Render (main branch)
+    needs: build-and-verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger Render Deploy Hook (if configured)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "Triggering Render deployment..."
+            curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+            echo "Deploy triggered successfully."
+          else
+            echo "RENDER_DEPLOY_HOOK_URL secret is not set — skipping hook (Render Auto-Deploy will handle deployment if enabled)."
+          fi

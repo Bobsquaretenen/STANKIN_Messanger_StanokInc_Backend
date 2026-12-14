@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict DScf4vCZAbXzb7E8N9lSz7Dfde4ChOdbBYHTJvIxUUG7DChLbWfGuPr5xZwIqSt
+--\restrict DScf4vCZAbXzb7E8N9lSz7Dfde4ChOdbBYHTJvIxUUG7DChLbWfGuPr5xZwIqSt
 
 -- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
 -- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
@@ -623,5 +623,5 @@ ON CONFLICT (login) DO UPDATE
         role          = EXCLUDED.role;
 
 
-\unrestrict DScf4vCZAbXzb7E8N9lSz7Dfde4ChOdbBYHTJvIxUUG7DChLbWfGuPr5xZwIqSt
+--\unrestrict DScf4vCZAbXzb7E8N9lSz7Dfde4ChOdbBYHTJvIxUUG7DChLbWfGuPr5xZwIqSt
 

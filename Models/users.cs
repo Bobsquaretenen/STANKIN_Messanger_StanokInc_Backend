@@ -1,7 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-[Table("users")]
+[Table("users", Schema = "identity")]
 public class User
 {
     [Key, Column("id_user")] public int IdUser { get; set; }

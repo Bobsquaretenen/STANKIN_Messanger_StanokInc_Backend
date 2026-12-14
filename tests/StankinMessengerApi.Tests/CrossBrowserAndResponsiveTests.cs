@@ -89,11 +89,12 @@ public sealed class CrossBrowserAndResponsiveTests
         Assert.Contains(".lightbox-close-btn", appCss);
         Assert.Contains(".reactions-popover", appCss);
 
-        // 6. Полновысотный layout админ-панели без «плавающего» низа колонки последних действий
+        // 6. Полновысотный layout админ-панели и неперекрывающий логотип СТАНКИН
         Assert.Contains(".admin-body", appCss);
         Assert.Contains(".admin-shell", appCss);
         Assert.Contains(".admin-sidebar", appCss);
         Assert.Contains(".admin-recent-list", appCss);
+        Assert.Contains(".stankin-corner-logo", appCss);
     }
 
     [Fact]

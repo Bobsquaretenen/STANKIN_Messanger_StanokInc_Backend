@@ -81,12 +81,12 @@ public sealed class TestWebAppFactory : WebApplicationFactory<Program>, IAsyncLi
         _prevDbEnv = Environment.GetEnvironmentVariable("DATABASE_URL");
         _prevConnEnv = Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection");
         _prevUploadsEnv = Environment.GetEnvironmentVariable("Storage__UploadsPath");
-        _prevJwtEnv = Environment.GetEnvironmentVariable("Jwt__SecretKey");
+        _prevJwtEnv = Environment.GetEnvironmentVariable("Jwt__Key");
 
         Environment.SetEnvironmentVariable("DATABASE_URL", null);
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", _testConnStr);
         Environment.SetEnvironmentVariable("Storage__UploadsPath", _uploadsDir);
-        Environment.SetEnvironmentVariable("Jwt__SecretKey", "TestSuite_SuperSecretKey_For_STANKIN_Messenger_2026_Min32Chars!");
+        Environment.SetEnvironmentVariable("Jwt__Key", "TestSuite_SuperSecretKey_For_STANKIN_Messenger_2026_Min32Chars!");
 
         // Принудительный запуск хоста и DbInitializer
         using var client = CreateClient();
@@ -206,7 +206,7 @@ public sealed class TestWebAppFactory : WebApplicationFactory<Program>, IAsyncLi
         Environment.SetEnvironmentVariable("DATABASE_URL", _prevDbEnv);
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", _prevConnEnv);
         Environment.SetEnvironmentVariable("Storage__UploadsPath", _prevUploadsEnv);
-        Environment.SetEnvironmentVariable("Jwt__SecretKey", _prevJwtEnv);
+        Environment.SetEnvironmentVariable("Jwt__Key", _prevJwtEnv);
         NpgsqlConnection.ClearAllPools();
 
         if (!string.IsNullOrWhiteSpace(_adminConnStr))

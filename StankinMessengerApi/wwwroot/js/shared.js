@@ -568,6 +568,18 @@ function renderMessageContent(bubble, m, isOwn) {
         audio.controls = true;
         audio.preload = 'metadata';
 
+        // Исправление Chrome MediaRecorder WebM (где duration === Infinity и отображается 0:00 до перемотки)
+        audio.addEventListener('loadedmetadata', () => {
+            if (audio.duration === Infinity || Number.isNaN(audio.duration)) {
+                const onDur = () => {
+                    audio.removeEventListener('timeupdate', onDur);
+                    audio.currentTime = 0;
+                };
+                audio.addEventListener('timeupdate', onDur);
+                try { audio.currentTime = 1e101; } catch {}
+            }
+        });
+
         // Резервная загрузка через авторизованный Blob, если браузеру не удалось проиграть поток напрямую
         let retriedViaBlob = false;
         audio.addEventListener('error', async () => {
@@ -633,92 +645,120 @@ function renderMessageContent(bubble, m, isOwn) {
 // ========== ПРИСОЕДИНЕНИЕ К ЗВОНКУ БЕЗ ПЕРЕЗАГРУЗКИ УЖЕ ОТКРЫТОЙ ВКЛАДКИ ==========
 const openCallTabs = new Map();
 
+function isWindowOnCallPage(win) {
+    if (!win || win.closed) return false;
+    try {
+        return Boolean(win.location && win.location.pathname.endsWith('call.html'));
+    } catch {
+        return false;
+    }
+}
+
 function tryFocusExistingCallTab(chatId) {
     const cached = openCallTabs.get(chatId);
-    if (cached && !cached.closed) {
-        try {
-            if (cached.location && cached.location.pathname.endsWith('call.html')) {
-                cached.focus();
-                return true;
-            }
-        } catch {}
+    if (isWindowOnCallPage(cached)) {
+        cached.focus();
+        return true;
     }
     return false;
 }
 
-function focusOrOpenCallTab(chatId, url) {
-    if (tryFocusExistingCallTab(chatId)) return openCallTabs.get(chatId);
-
-    const targetName = `call_tab_${chatId}`;
-    // Открываем/находим именованную вкладку БЕЗ перезагрузки (пустой URL '')
-    const win = window.open('', targetName);
-    if (!win) {
-        showToast('Разрешите всплывающие окна в браузере для перехода к звонку', 'info');
-        return null;
+/**
+ * Синхронно открывает/находит вкладку звонка прямо внутри обработчика клика
+ * (до любых `await`), чтобы браузерный блокировщик всплывающих окон никогда её не блокировал.
+ */
+function reserveCallTabSync(chatId) {
+    if (tryFocusExistingCallTab(chatId)) {
+        return { win: openCallTabs.get(chatId), alreadyInCall: true };
     }
+    const targetName = `call_tab_${chatId}`;
+    const win = window.open('', targetName);
+    if (!win) return { win: null, alreadyInCall: false };
 
     openCallTabs.set(chatId, win);
-
-    // Если вкладка уже на call.html (например, идёт демонстрация экрана) — просто фокусируемся на ней!
-    let alreadyInCall = false;
-    try {
-        alreadyInCall = Boolean(win.location && win.location.pathname.endsWith('call.html'));
-    } catch {}
-
+    const alreadyInCall = isWindowOnCallPage(win);
     if (!alreadyInCall) {
-        win.location.href = url;
+        try {
+            if (!win.location.href || win.location.href === 'about:blank') {
+                win.document.title = 'Подключение к видеозвонку...';
+                win.document.body.style.cssText = 'margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0f1115;color:#e5e7eb;font-family:system-ui,sans-serif;';
+                win.document.body.textContent = 'Подключение к видеозвонку...';
+            }
+        } catch {}
     }
     win.focus();
-    return win;
+    return { win, alreadyInCall };
 }
 
-export async function joinCallFromChat(chatId, fallbackMode = 'video') {
-    // Мгновенно возвращаемся в уже открытую вкладку звонка (синхронно в обработчике клика — не прерывает демонстрацию экрана)
+function navigateReservedCallTab(reserved, url) {
+    if (!reserved || !reserved.win || reserved.win.closed) {
+        // Фоллбэк: если браузер заблокировал новую вкладку — открываем звонок в текущей вкладке
+        location.href = url;
+        return;
+    }
+    if (!reserved.alreadyInCall) {
+        reserved.win.location.href = url;
+    }
+    reserved.win.focus();
+}
+
+export async function joinCallFromChat(chatId) {
     if (tryFocusExistingCallTab(chatId)) return;
 
     const chat = chatState.chats.find(c => c.idChat === chatId);
     const title = encodeURIComponent(chat ? chat.title : `Чат #${chatId}`);
+    const targetUrl = `call.html?chatId=${chatId}&mode=video&title=${title}`;
+
+    // Синхронно резервируем вкладку в контексте клика пользователя
+    const reserved = reserveCallTabSync(chatId);
     if (chat?.hasActiveCall) {
-        const mode = chat.activeCallMode || fallbackMode;
-        focusOrOpenCallTab(chatId, `call.html?chatId=${chatId}&mode=${mode}&title=${title}`);
+        navigateReservedCallTab(reserved, targetUrl);
         return;
     }
 
     try {
         const res = await apiFetch(`/api/chats/${chatId}/call/status`);
-        if (!res.ok) return;
+        if (!res.ok) {
+            if (reserved.win && !reserved.alreadyInCall) reserved.win.close();
+            return;
+        }
         const st = await res.json();
 
         if (st.active) {
-            const mode = st.mode || fallbackMode;
-            focusOrOpenCallTab(chatId, `call.html?chatId=${chatId}&mode=${mode}&title=${title}`);
+            navigateReservedCallTab(reserved, targetUrl);
         } else if (chatState.user && (chatState.user.role === 'teacher' || chatState.user.role === 'admin')) {
-            await startCallForChat(chatId, fallbackMode);
+            await startCallForChat(chatId, 'video', reserved);
         } else {
+            if (reserved.win && !reserved.alreadyInCall) reserved.win.close();
             showToast('Звонок уже завершён преподавателем', 'info');
         }
-    } catch {}
+    } catch {
+        if (reserved.win && !reserved.alreadyInCall) reserved.win.close();
+    }
 }
 
-export async function startCallForChat(chatId, mode = 'video') {
+export async function startCallForChat(chatId, mode = 'video', existingReserved = null) {
     const chat = chatState.chats.find(c => c.idChat === chatId);
     if (chat?.hasActiveCall && tryFocusExistingCallTab(chatId)) return;
 
+    const reserved = existingReserved || reserveCallTabSync(chatId);
     const title = encodeURIComponent(chat ? chat.title : `Чат #${chatId}`);
     try {
         const res = await apiFetch(`/api/chats/${chatId}/call/start`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode })
+            body: JSON.stringify({ mode: 'video' })
         });
         if (!res.ok) {
+            if (reserved.win && !reserved.alreadyInCall) reserved.win.close();
             const err = await res.json().catch(() => ({}));
             showToast(err.error || 'Не удалось начать звонок', 'error');
             return;
         }
-        const data = await res.json();
-        focusOrOpenCallTab(chatId, `call.html?chatId=${chatId}&mode=${data.mode || mode}&title=${title}`);
-    } catch {}
+        navigateReservedCallTab(reserved, `call.html?chatId=${chatId}&mode=video&title=${title}`);
+    } catch {
+        if (reserved.win && !reserved.alreadyInCall) reserved.win.close();
+    }
 }
 
 // ========== ПРОЧТЕНИЯ (READ RECEIPTS) И РЕАКЦИИ ==========

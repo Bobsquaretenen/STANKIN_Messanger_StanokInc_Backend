@@ -3,8 +3,8 @@
 - **Дата прогона:** 14.12.2026
 - **Среда:** .NET 10.0 (`Release`), xUnit 2.9 / VSTest 3.1.4, ASP.NET Core `WebApplicationFactory`, PostgreSQL 18 (изолированная временная БД `stankin_test_*`)
 - **Исходный файл результатов (TRX):** [test-results.trx](TestResults/test-results.trx)
-- **Итог:** **38 / 38 тестов пройдено (100%)**, провалено: **0**, пропущено: **0**
-- **Общее время прогона:** `27.03 с` (включая автоматическое создание временной БД, применение 3-схемной миграции `identity`/`chat`/`storage`, сидирование и последующее удаление временной БД)
+- **Итог:** **39 / 39 тестов пройдено (100%)**, провалено: **0**, пропущено: **0**
+- **Общее время прогона:** `43.03 с` (включая автоматическое создание временной БД, применение 3-схемной миграции `identity`/`chat`/`storage`, сидирование и последующее удаление временной БД)
 
 ---
 
@@ -12,25 +12,31 @@
 
 | № | Категория тестирования | Тестовый класс | Тест-кейсов | Пройдено | Провалено | Статус |
 |---|---|---|---:|---:|---:|:---:|
-| 1 | Функциональное и тестирование в реальном времени | `FunctionalAndRealtimeTests` | 6 | 6 | 0 | ✅ PASS |
+| 1 | Функциональное и тестирование в реальном времени | `FunctionalAndRealtimeTests` | 7 | 7 | 0 | ✅ PASS |
 | 2 | Безопасность и конфиденциальность | `SecurityAndPrivacyTests` | 15 | 15 | 0 | ✅ PASS |
 | 3 | Производительность и нагрузочное тестирование | `PerformanceAndLoadTests` | 4 | 4 | 0 | ✅ PASS |
 | 4 | Кроссбраузерность, адаптивность и регрессия UI | `CrossBrowserAndResponsiveTests` | 8 | 8 | 0 | ✅ PASS |
 | 5 | Интеграционное тестирование и API | `IntegrationsAndApiTests` | 5 | 5 | 0 | ✅ PASS |
-| | **ИТОГО** | **5 наборов** | **38** | **38** | **0** | **✅ 100%** |
+| | **ИТОГО** | **5 наборов** | **39** | **39** | **0** | **✅ 100%** |
 
 ---
 
-## Дефекты, выявленные и исправленные в ходе тестирования
-
-Автоматическое тестирование выявило и помогло устранить два реальных дефекта на бэкенде:
+## Дефекты, выявленные и исправленные в ходе автотестирования и живой проверки в браузере
 
 1. **Сбой скачивания файлов (`HTTP 400 Bad Request` на `?download=1`):**
-   - *Причина:* эндпоинт `GET /api/files/{messageId}` в `MessageEndpoints.cs` принимал параметр `bool? download`. В ASP.NET Core Minimal API строка `"1"` не парсится как `bool` (принимаются только `"true"` / `"false"`), из-за чего все ссылки с `?download=1` отклонялись ещё на этапе model binding.
-   - *Исправление:* параметр переведён на `string? download` с поддержкой и `"1"`, и `"true"`; добавлена нормализация параметризованных MIME-типов (`audio/webm;codecs=opus` → `audio/webm`) для стабильной работы голосовых сообщений и Range-запросов.
+   - *Причина:* эндпоинт `GET /api/files/{messageId}` в `MessageEndpoints.cs` принимал `bool? download`, из-за чего `?download=1` отклонялся ASP.NET Core на этапе model binding.
+   - *Исправление:* параметр переведён на `string? download` (поддержка и `"1"`, и `"true"`), добавлена нормализация параметризованных MIME-типов (`audio/webm;codecs=opus` → `audio/webm`) и клиентская загрузка через авторизованный `Blob`.
 2. **Приоритет переменных окружения относительно `appsettings.Local.json`:**
-   - *Причина:* в `Program.cs` вызов `AddJsonFile("appsettings.Local.json")` шёл после регистрации переменных окружения, из-за чего локальный файл перекрывал `ConnectionStrings__DefaultConnection` и `Jwt__SecretKey` в Docker/CI/тестах.
-   - *Исправление:* добавлен `.AddEnvironmentVariables()` после `AddJsonFile("appsettings.Local.json")`, чтобы переменные окружения всегда имели высший приоритет.
+   - *Исправление:* в `Program.cs` добавлен `.AddEnvironmentVariables()` после `AddJsonFile("appsettings.Local.json")`.
+3. **Блокировка открытия вкладки видеозвонка браузерным popup-блокером:**
+   - *Причина:* `window.open()` вызывался после `await apiFetch(...)` (вне синхронного контекста клика).
+   - *Исправление:* резервирование вкладки звонка (`reserveCallTabSync`) перенесено в синхронный обработчик клика до сетевого запроса с фоллбэком на текущую вкладку.
+4. **Дублирование плитки участника при повторном входе одного пользователя в звонок:**
+   - *Исправление:* в `RealtimeHub.HandleCallJoinAsync` добавлена дедупликация по `UserId` (закрытие старого соединения того же пользователя) + проверка в `videoCall.js`.
+5. **Перекрытие заголовка «Список групп» и индикатора WebSocket логотипом СТАНКИН на экранах ≤ 1580 px:**
+   - *Исправление:* добавлен адаптивный класс `.stankin-corner-logo` в `app.css` (`chatT.html`, `chatS.html`).
+6. **Отображение `0:00` у голосовых WebM в Chromium:**
+   - *Исправление:* добавлен обход особенности Chrome MediaRecorder (`duration === Infinity`) в `shared.js` для корректного расчёта длительности и перемотки.
 
 ---
 
@@ -45,7 +51,8 @@
 | `Reactions_StudentLimit1_TeacherLimit3_EnforcedProperly` | 604 мс | Лимит реакций: студент — максимум 1 (новая заменяет старую); преподаватель — максимум 3 (4-я вытесняет самую старую) | ✅ |
 | `MultimediaUploadAndDownload_ImageVoiceVideoFile_WorksWithNormalizedMimeAndRange` | 222 мс | Загрузка и выдача голосового `.webm` (`audio/webm;codecs=opus` → `audio/webm`, `durationSec`, HTTP `206 Partial Content` Range), документа `.txt` (`?download=1`, `Content-Disposition: attachment`), изображения `.png` | ✅ |
 | `VideoCall_StartDoesNotAutoSendMessage_AttendanceWorks_AndTeacherLogoutEndsCall` | 251 мс | Старт видеозвонка **не** создаёт автоматическое сообщение `[CALL]` в чате, работает отметка посещаемости, выход преподавателя (`/api/logout`) автоматически завершает активный звонок | ✅ |
-| `RealtimeWebSocket_MessagingBroadcast_AndWebRtcSignalingRelay` | 297 мс | Подключение двух WebSocket-клиентов, `ping` → `pong`, мгновенный broadcast `chat:updated` и `call:status`, полный цикл WebRTC-сигналинга (`call:join`, `call:joined`, `call:peer-joined`, `call:offer`, `call:answer`, `call:ice`, `call:ended`) | ✅ |
+| `RealtimeWebSocket_MessagingBroadcast_AndWebRtcSignalingRelay` | 326 мс | Подключение двух WebSocket-клиентов, `ping` → `pong`, мгновенный broadcast `chat:updated` и `call:status`, полный цикл WebRTC-сигналинга (`call:join`, `call:joined`, `call:peer-joined`, `call:offer`, `call:answer`, `call:ice`, `call:ended`) | ✅ |
+| `VideoCall_SameUserRejoiningFromSecondTab_IsDeduplicated` | 314 мс | Повторное подключение того же пользователя в звонок со второй вкладки дедуплицируется по `UserId` (`peers.Length == 0`, `participantsCount == 1`) | ✅ |
 
 ---
 
@@ -67,10 +74,10 @@
 
 | Тест | Сценарий нагрузки | Измеренные метрики | Статус |
 |---|---|---|:---:|
-| `ConcurrentApiReads_60ParallelRequests_AllSucceedWithinLatencyBudget` | 60 запросов `GET /api/chats` (конкурентность: 12) | **40.5 RPS**, Avg `154.3 мс`, **P50 `10.3 мс`**, P95 `1289.9 мс`, Max `1477.7 мс`, ошибок: `0` | ✅ |
-| `ConcurrentMessageWrites_40MessagesBurst_ZeroErrorsAndAllPersisted` | 40 одновременных записей `POST /api/messages` | **25.2 RPS**, Avg `271.1 мс`, **P50 `69.4 мс`**, P95 `1420.4 мс`, Max `1575.9 мс`, 40/40 в БД | ✅ |
-| `ConcurrentWebSockets_20SimultaneousClients_LowPingPongRtt` | 20 одновременных WebSocket-клиентов (`ping` → `pong`) | **Avg `7.9 мс`**, **P50 `7.7 мс`**, **P95 `7.8 мс`**, Max `19.7 мс`, 100% доставлено | ✅ |
-| `FileUpload_2MbBinaryThroughput_AndMax50MbPolicyConfigured` | Загрузка + скачивание бинарного файла 2 МБ + проверка лимита 50 МБ | Upload **`173.9 мс`**, Download **`42.5 мс`**, побайтовое совпадение, лимит `52 428 800 Б` | ✅ |
+| `ConcurrentApiReads_60ParallelRequests_AllSucceedWithinLatencyBudget` | 60 запросов `GET /api/chats` (конкурентность: 12) | **147.4 RPS**, Avg `72.4 мс`, **P50 `61.9 мс`**, **P95 `134.3 мс`**, Max `152.4 мс`, ошибок: `0` | ✅ |
+| `ConcurrentMessageWrites_40MessagesBurst_ZeroErrorsAndAllPersisted` | 40 одновременных записей `POST /api/messages` | **24.4 RPS**, Avg `455.4 мс`, P50 `287.8 мс`, P95 `1429.5 мс`, Max `1615.6 мс`, 40/40 в БД | ✅ |
+| `ConcurrentWebSockets_20SimultaneousClients_LowPingPongRtt` | 20 одновременных WebSocket-клиентов (`ping` → `pong`) | **Avg `25.2 мс`**, **P50 `24.7 мс`**, **P95 `27.5 мс`**, Max `39.1 мс`, 100% доставлено | ✅ |
+| `FileUpload_2MbBinaryThroughput_AndMax50MbPolicyConfigured` | Загрузка + скачивание бинарного файла 2 МБ + проверка лимита 50 МБ | Upload **`392.4 мс`**, Download **`85.0 мс`**, побайтовое совпадение, лимит `52 428 800 Б` | ✅ |
 
 ---
 

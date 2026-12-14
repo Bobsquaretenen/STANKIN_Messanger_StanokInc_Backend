@@ -689,3 +689,33 @@
     overflow-y: auto;
     padding-bottom: 8px;
 }
+
+/* Логотип СТАНКИН в углу на страницах чата: никогда не перекрывает карточку чата и «Список групп» */
+.stankin-corner-logo {
+    position: fixed;
+    top: 24px;
+    left: 28px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+}
+.stankin-corner-logo img {
+    height: 46px;
+    width: auto;
+    object-fit: contain;
+}
+@media (max-width: 1580px) {
+    .stankin-corner-logo {
+        top: 6px;
+        left: 24px;
+    }
+    .stankin-corner-logo img {
+        height: 28px;
+    }
+}
+@media (max-width: 768px) {
+    .stankin-corner-logo {
+        display: none;
+    }
+}

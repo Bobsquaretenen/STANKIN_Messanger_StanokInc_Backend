@@ -354,11 +354,33 @@ public class RealtimeHub
             await LeaveCallInternalAsync(conn, conn.ActiveCallChatId.Value, endForAll: false);
         }
 
+        // Если этот же пользователь уже подключён в этом звонке с другой вкладки — заменяем старое соединение,
+        // чтобы один человек не отображался двумя плитками одновременно
+        var duplicateConns = room.Participants.Values
+            .Where(p => p.UserId == conn.UserId && p.ConnectionId != conn.ConnectionId)
+            .Select(p => p.ConnectionId)
+            .ToList();
+        foreach (var dupId in duplicateConns)
+        {
+            if (room.Participants.TryRemove(dupId, out _))
+            {
+                if (_connections.TryGetValue(dupId, out var dupConn))
+                    dupConn.ActiveCallChatId = null;
+
+                var leftMsg = new { type = "call:peer-left", chatId, connectionId = dupId };
+                foreach (var peer in room.Participants.Values)
+                {
+                    if (_connections.TryGetValue(peer.ConnectionId, out var peerConn))
+                        await SendToConnectionAsync(peerConn, leftMsg);
+                }
+            }
+        }
+
         var micOn = root.TryGetProperty("micOn", out var mic) && mic.ValueKind == JsonValueKind.True;
         var camOn = root.TryGetProperty("camOn", out var cam) && cam.ValueKind == JsonValueKind.True;
 
         var existingPeers = room.Participants.Values
-            .Where(p => p.ConnectionId != conn.ConnectionId)
+            .Where(p => p.ConnectionId != conn.ConnectionId && p.UserId != conn.UserId)
             .Select(SerializePeer)
             .ToList();
 

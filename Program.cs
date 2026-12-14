@@ -13,15 +13,14 @@ static string ToNpgsql(string raw)
     var userInfo = uri.UserInfo.Split(':', 2);
     var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
     var sslMode = query["sslmode"] ?? "Require";
-
-    // Если порт не указан в URL — берём стандартный 5432
     var port = uri.Port > 0 ? uri.Port : 5432;
 
     return $"Host={uri.Host};Port={port};" +
            $"Database={uri.AbsolutePath.TrimStart('/')};" +
            $"Username={Uri.UnescapeDataString(userInfo[0])};" +
            $"Password={Uri.UnescapeDataString(userInfo[1])};" +
-           $"SSL Mode={sslMode};Trust Server Certificate=true";
+           $"SSL Mode={sslMode};Trust Server Certificate=true;" +
+           $"Gss Encryption Mode=Disable";   // <-- отключаем GSSAPI
 }
 
 var rawConn =

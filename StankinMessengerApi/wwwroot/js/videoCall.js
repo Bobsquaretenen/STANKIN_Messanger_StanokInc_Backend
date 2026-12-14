@@ -574,8 +574,9 @@ export class VideoCallManager {
         else this.gridEl.classList.add('call-grid-9');
     }
 
-    updateModeBadge() {
-        this.mode = 'video';
+    updateModeBadge(mode) {
+        this.mode = mode === 'audio' ? 'audio' : 'video';
+
         if (this.camBtn) {
             this.camBtn.classList.remove('hidden');
             this.camBtn.style.display = '';

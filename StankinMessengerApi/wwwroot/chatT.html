@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Чаты преподавателя - СТАНКИН</title>
+    <link rel="stylesheet" href="lib/phosphor/regular/style.css">
+    <link rel="stylesheet" href="lib/phosphor/fill/style.css">
+    <link rel="stylesheet" href="css/tailwind.css?v=6">
+    <link rel="stylesheet" href="css/app.css?v=6">
+    <link rel="icon" type="image/png" href="assets/favicon.png">
+    <link rel="apple-touch-icon" href="assets/favicon.png">
+    <style>
+        body { background: linear-gradient(135deg, #e0e7ff 0%, #f3e8ff 100%); }
+        .bubble-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+        * { scrollbar-width: none; -ms-overflow-style: none; }
+        *::-webkit-scrollbar { width: 0; height: 0; display: none; }
+        .chat-item-active::before {
+            content: ''; position: absolute; left: 0; top: 15px; bottom: 15px;
+            width: 4px; background-color: #4a5a90; border-radius: 0 4px 4px 0;
+        }
+        .sidebar-hidden { width: 0 !important; min-width: 0 !important; overflow: hidden; border-right: none !important; opacity: 0; }
+        .sidebar-transition { transition: width 0.3s ease, opacity 0.3s ease, min-width 0.3s ease; }
+        .offline-banner { background: #ef4444; color: white; text-align: center; padding: 6px 12px; font-size: 13px; font-weight: 500; display: none; }
+        .offline-banner.visible { display: block; }
+        .modal-overlay { background: rgba(15, 23, 42, 0.5); backdrop-filter: blur(2px); display: none; }
+        .modal-overlay.visible { display: flex; }
+        .menu-item {
+            display: flex; align-items: center; gap: 10px; width: 100%;
+            padding: 10px 12px; border-radius: 10px; font-size: 14px;
+            color: #1f2937; cursor: pointer; transition: background-color .15s ease, color .15s ease;
+            text-align: left; background: transparent; border: none;
+        }
+        .menu-item:hover { background: #f3f4f6; }
+        .menu-item i { font-size: 18px; color: #4a5a90; }
+        .menu-item.danger { color: #dc2626; }
+        .menu-item.danger i { color: #dc2626; }
+        .menu-item.danger:hover { background: #fef2f2; }
+        .pick-row {
+            display: flex; align-items: center; gap: 12px;
+            padding: 12px 16px; border-bottom: 1px solid #f0f0f0;
+            cursor: pointer; transition: background-color .12s ease;
+        }
+        .pick-row:last-child { border-bottom: none; }
+        .pick-row:hover { background: #f8f9fa; }
+        .pick-row input[type="checkbox"] {
+            width: 18px; height: 18px; accent-color: #4a5a90; cursor: pointer; flex-shrink: 0;
+        }
+    </style>
+</head>
+<body class="font-sans h-screen flex items-center justify-center text-text-main bg-body">
+
+<div class="absolute top-10 left-10 flex items-center z-10 max-md:hidden">
+    <img src="assets/logo-stankin.png" alt="СТАНКИН" class="h-[50px] w-auto object-contain">
+</div>
+
+<div class="w-full max-w-[1200px] h-[90vh] bg-bg-chat flex flex-col
+                rounded-lg-base shadow-app overflow-hidden relative
+                border border-white/40 backdrop-blur-sm
+                max-md:h-screen max-md:rounded-none max-md:max-w-full">
+
+    <div id="offlineBanner" class="offline-banner">Нет соединения с интернетом</div>
+
+    <div class="flex-1 flex overflow-hidden min-h-0">
+
+        <aside id="sidebar" class="sidebar-transition w-72 bg-bg-sidebar flex flex-col border-r border-[#cbd5e1]
+                          transition-all duration-300 max-md:hidden shrink-0">
+
+            <div class="bg-header text-white p-5 flex items-center justify-between h-20 shrink-0 overflow-hidden">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span id="wsStatusDot" class="ws-dot offline" title="Подключение..."></span>
+                    <span class="text-lg font-bold tracking-wider text-[#1e293b] whitespace-nowrap shrink-0">Список групп</span>
+                </div>
+                <div class="flex gap-[10px] items-center">
+                    <button id="createGroupBtn" class="icon-btn w-[34px] h-[34px] rounded-full flex items-center justify-center
+                                       cursor-pointer text-xl no-underline
+                                       bg-white/60 text-[#1e293b]
+                                       transition-colors duration-200
+                                       hover:bg-white/90 hover:text-[#0f172a]"
+                            title="Создать новый чат">
+                        <i class="ph ph-plus"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="px-5 py-[15px] bg-bg-sidebar shrink-0">
+                <div class="bg-[#f3f4f6] px-[15px] py-[10px] rounded-full flex items-center text-text-muted">
+                    <i class="ph ph-magnifying-glass"></i>
+                    <input type="text" id="search" name="search" placeholder="Поиск чатов и сообщений..."
+                           class="border-none bg-transparent outline-none ml-[10px] w-full text-sm">
+                </div>
+            </div>
+
+            <div class="flex-1 min-h-0 flex flex-col px-[10px]">
+                <div id="chatList" class="flex-1 min-h-0 overflow-y-auto pb-[10px]"></div>
+            </div>
+
+            <div class="h-[80px] bg-bg-sidebar shrink-0 border-t border-[#eaebec] px-4 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-sm shrink-0" id="userAvatarInitials">П</div>
+                <div class="min-w-0 flex-1">
+                    <div id="currentUserName" class="text-sm font-semibold text-text-main truncate">Преподаватель</div>
+                    <div id="currentUserMeta" class="text-xs text-text-muted truncate">Преподаватель</div>
+                </div>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col bg-bg-chat relative shadow-[-1.5px_0_0_0_#cbd5e1] min-w-0">
+
+            <header id="chatHeader" class="h-20 bg-header flex items-center justify-between px-[25px]
+                               text-white shadow-[0_1px_2px_rgba(0,0,0,0.05)] z-20 shrink-0">
+                <div class="flex items-center min-w-0">
+                    <button id="toggleSidebar" title="Скрыть/показать панель чатов"
+                            class="toggle-sidebar-btn w-[34px] h-[34px] rounded-full flex items-center justify-center
+                                       cursor-pointer text-xl mr-[15px] shrink-0
+                                       bg-white/60 text-[#1e293b]
+                                       transition-colors duration-200
+                                       hover:bg-white/90 hover:text-[#0f172a]">
+                        <i id="toggleIcon" class="ph ph-sidebar-simple"></i>
+                    </button>
+                    <div id="chatInfoTrigger" class="flex items-center min-w-0 cursor-pointer hover:opacity-80 transition-opacity">
+                        <div class="w-11 h-11 rounded-full flex items-center justify-center
+                                        bg-white/60 border border-[rgba(30,41,59,0.15)] text-[#1e293b]
+                                        mr-[15px] text-3xl shrink-0">
+                            <i class="ph ph-users-three"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div id="chatTitle" class="text-base font-semibold text-[#1e293b] truncate">—</div>
+                            <div id="chatSubtitle" class="text-xs text-[#475569] truncate"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-[10px] shrink-0">
+                    <div id="chatActions" class="hidden gap-[10px] items-center shrink-0">
+                        <button id="audioCallBtn" title="Голосовой вызов"
+                                class="w-[34px] h-[34px] rounded-full flex items-center justify-center cursor-pointer
+                                           text-xl bg-white/60 border border-[rgba(30,41,59,0.15)] text-[#1e293b]
+                                           transition-all duration-200 hover:scale-110
+                                           hover:bg-white/90 hover:border-[#1e293b] hover:text-[#0f172a]">
+                            <i class="ph ph-phone"></i>
+                        </button>
+                        <button id="videoBtn" title="Видеозвонок"
+                                class="w-[34px] h-[34px] rounded-full flex items-center justify-center cursor-pointer
+                                           text-xl bg-white/60 border border-[rgba(30,41,59,0.15)] text-[#1e293b]
+                                           transition-all duration-200 hover:scale-110
+                                           hover:bg-white/90 hover:border-[#1e293b] hover:text-[#0f172a]">
+                            <i class="ph ph-video-camera"></i>
+                        </button>
+
+                        <div class="relative" id="settingsWrap">
+                            <button id="settingsBtn" title="Настройки группы"
+                                    class="w-[34px] h-[34px] rounded-full flex items-center justify-center cursor-pointer
+                                               text-xl bg-white/60 text-[#1e293b]
+                                               transition-colors duration-200
+                                               hover:bg-white/90 hover:text-[#0f172a]">
+                                <i class="ph ph-dots-three-vertical"></i>
+                            </button>
+
+                            <div id="settingsMenu"
+                                 class="hidden absolute right-0 top-[44px] w-[320px]
+                                            bg-white rounded-md-base shadow-app border border-[#e5e7eb]
+                                            p-3 z-30">
+
+                                <div class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 px-1">Настройки группы</div>
+
+                                <div class="px-1 mb-2">
+                                    <div class="flex items-center justify-between gap-4">
+                                        <span class="text-sm font-medium text-gray-700 leading-snug">Отправка сообщений студентами</span>
+                                        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                                            <input type="checkbox" id="accessToggle" class="sr-only peer">
+                                            <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none
+                                                            rounded-full peer peer-checked:after:translate-x-full
+                                                            peer-checked:after:border-white
+                                                            after:content-[''] after:absolute after:top-[2px] after:left-[2px]
+                                                            after:bg-white after:border-gray-300 after:border
+                                                            after:rounded-full after:h-5 after:w-5 after:transition-all
+                                                            peer-checked:bg-primary"></div>
+                                        </label>
+                                    </div>
+                                    <p class="text-xs text-gray-500 mt-1" id="accessLabel">Студенты могут отправлять сообщения</p>
+                                </div>
+
+                                <div class="border-t border-[#eef0f3] my-2"></div>
+
+                                <div class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1 px-1">Действия</div>
+
+                                <button id="addStudentsFromGroupsBtn" class="menu-item" type="button">
+                                    <i class="ph ph-student"></i>
+                                    <span>Добавить студентов из учебных групп</span>
+                                </button>
+                                <button id="renameChatBtn" class="menu-item" type="button">
+                                    <i class="ph ph-pencil-simple"></i>
+                                    <span>Переименовать чат</span>
+                                </button>
+                                <button id="menuInfoBtn" class="menu-item" type="button">
+                                    <i class="ph ph-info"></i>
+                                    <span>Информация и участники</span>
+                                </button>
+                                <button id="deleteChatBtn" class="menu-item danger" type="button">
+                                    <i class="ph ph-trash"></i>
+                                    <span>Удалить чат</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <a href="index.html" title="Выйти из аккаунта"
+                       class="w-[34px] h-[34px] rounded-full flex items-center justify-center cursor-pointer
+                                  text-xl no-underline shrink-0
+                                  bg-white/60 text-[#1e293b]
+                                  transition-colors duration-200
+                                  hover:bg-white/90 hover:text-[#ef4444]
+                                  [&:hover_i]:!text-[#ef4444]">
+                        <i class="ph ph-sign-out"></i>
+                    </a>
+                </div>
+            </header>
+
+            <div id="activeCallBanner" class="active-call-banner hidden shrink-0">
+                <div class="flex items-center gap-2">
+                    <span class="chat-call-dot"></span>
+                    <span id="activeCallBannerText">Идёт видеозвонок</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="joinActiveCallBtn" type="button"
+                            class="px-3 py-1 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-medium cursor-pointer border-none">
+                        Подключиться
+                    </button>
+                    <button id="endActiveCallBtn" type="button"
+                            class="px-3 py-1 rounded-lg bg-red-500 hover:bg-red-600 text-white text-xs font-medium cursor-pointer border-none">
+                        Завершить
+                    </button>
+                </div>
+            </div>
+
+            <div id="messagesArea" class="flex-1 p-[25px] overflow-y-auto flex flex-col gap-5 relative
+                         bg-[radial-gradient(circle_at_10%_20%,rgba(30,41,59,0.03)_0%,transparent_20%),radial-gradient(circle_at_90%_80%,rgba(30,41,59,0.03)_0%,transparent_20%)]">
+            </div>
+
+            <div id="dropOverlay" class="drop-overlay">
+                <div class="bg-white/95 px-6 py-4 rounded-xl shadow-app text-primary font-semibold flex items-center gap-3">
+                    <i class="ph ph-upload-simple text-2xl"></i>
+                    <span>Отпустите файл для отправки (до 50 МБ)</span>
+                </div>
+            </div>
+
+            <div id="editBanner" class="hidden bg-white/80 backdrop-blur-md border-t border-[#e5e7eb] px-[25px] py-[10px] items-center justify-between shrink-0 z-20 w-full">
+                <div class="flex flex-1 items-center justify-center gap-2 text-sm text-primary font-medium">
+                    <i class="ph ph-pencil-simple text-lg"></i>
+                    <span>Редактирование сообщения</span>
+                </div>
+                <button id="cancelEditBtn" type="button" class="text-gray-400 hover:text-red-500 transition-colors w-6 h-6 flex items-center justify-center rounded-full hover:bg-red-50">
+                    <i class="ph ph-x text-lg"></i>
+                </button>
+            </div>
+
+            <div id="voiceRecordingBar" class="voice-recording-bar hidden shrink-0">
+                <div class="flex items-center gap-3">
+                    <span class="rec-dot"></span>
+                    <span>Запись голосового сообщения:</span>
+                    <span id="voiceRecordTimer" class="font-mono font-bold">00:00</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="cancelVoiceBtn" type="button"
+                            class="px-3 py-1.5 rounded-lg bg-white text-gray-700 hover:bg-gray-100 text-xs font-medium border border-gray-200 cursor-pointer">
+                        Отмена
+                    </button>
+                    <button id="sendVoiceBtn" type="button"
+                            class="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-medium border-none cursor-pointer flex items-center gap-1">
+                        <i class="ph-fill ph-paper-plane-right"></i> Отправить
+                    </button>
+                </div>
+            </div>
+
+            <footer id="chatFooter" class="hidden relative px-[25px] py-[15px] bg-bg-sidebar items-end gap-[15px] border-t border-[#eaebec] shrink-0">
+                <div class="flex gap-[10px] text-text-muted pb-[6px] relative">
+                    <button id="attachBtn" title="Прикрепить фото, видео или файл (до 50 МБ)"
+                            class="w-[34px] h-[34px] rounded-full flex items-center justify-center cursor-pointer
+                                    text-2xl bg-transparent text-text-muted
+                                    transition-[background,color] duration-200
+                                    hover:text-primary-dark hover:bg-[#f3f4f6]">
+                        <i class="ph ph-paperclip"></i>
+                    </button>
+                </div>
+                <div class="flex-1 relative">
+                    <textarea id="message" name="message" placeholder="Сообщение" rows="1"
+                              class="w-full px-[15px] py-3 rounded-3xl border-none bg-[#f3f4f6]
+                                     text-sm outline-none transition-colors duration-200
+                                     focus:bg-[#e5e7eb] resize-none overflow-y-auto
+                                     max-h-[140px]"
+                              style="line-height: 1.4;"></textarea>
+                </div>
+                <div class="flex gap-[10px] text-text-muted pb-[6px]">
+                    <button id="sendBtn" title="Отправить сообщение"
+                            class="w-[34px] h-[34px] rounded-full flex items-center justify-center cursor-pointer
+                                       text-[28px] text-primary-dark bg-transparent
+                                       transition-transform duration-200 hover:scale-110">
+                        <i class="ph-fill ph-paper-plane-right"></i>
+                    </button>
+                    <button id="voiceBtn" title="Записать голосовое сообщение"
+                            class="w-[34px] h-[34px] rounded-full flex items-center justify-center cursor-pointer
+                                       text-2xl bg-transparent text-text-muted
+                                       transition-[background,color] duration-200
+                                       hover:text-primary-dark hover:bg-[#f3f4f6]">
+                        <i class="ph ph-microphone"></i>
+                    </button>
+                </div>
+            </footer>
+
+            <footer id="chatFooterEmpty" class="px-[25px] py-[26px] bg-bg-sidebar flex items-center justify-center
+                               border-t border-[#eaebec] shrink-0">
+                <div class="flex items-center gap-2 text-[15px] text-text-muted text-center select-none">
+                    <i class="ph ph-chats-circle text-lg"></i>
+                    <span>Выберите или создайте чат</span>
+                </div>
+            </footer>
+        </main>
+    </div>
+
+    <!-- Модалка: Информация и участники чата -->
+    <div id="infoModal" class="modal-overlay absolute inset-0 z-50 items-center justify-center">
+        <div class="bg-white rounded-lg-base shadow-app max-w-md w-full mx-4 p-6 relative max-h-[85vh] flex flex-col">
+            <button id="closeModal" class="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center
+                                              text-xl text-text-muted hover:bg-[#f3f4f6]">
+                <i class="ph ph-x"></i>
+            </button>
+            <h2 class="text-lg font-semibold text-text-main mb-4">О чате</h2>
+            <div class="text-sm text-text-muted space-y-2 mb-4">
+                <p><span class="font-medium text-text-main">Название:</span> <span id="modalChatName">—</span></p>
+                <p><span class="font-medium text-text-main">Участников:</span> <span id="modalMembers">—</span></p>
+                <p><span class="font-medium text-text-main">Отправка студентами:</span> <span id="modalAccess">—</span></p>
+                <p><span class="font-medium text-text-main">Учебные группы:</span> <span id="modalGroups">—</span></p>
+            </div>
+            <div class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Участники</div>
+            <div id="modalMembersList" class="flex-1 overflow-y-auto border border-gray-100 rounded-xl px-3 max-h-52 mb-3"></div>
+            <button id="closeModalBtn" class="flex items-center justify-center w-full py-3 px-5 mt-2
+                                 rounded-field text-base font-medium font-sans text-white
+                                 bg-primary shadow-btn transition-[background,transform] duration-200
+                                 hover:bg-primary-hover">
+                Закрыть
+            </button>
+        </div>
+    </div>
+
+    <!-- Модалка: Создание чата -->
+    <div id="createModal" class="modal-overlay absolute inset-0 z-50 items-center justify-center">
+        <div class="bg-white rounded-lg-base shadow-app max-w-lg w-full mx-4 p-6 relative max-h-[90vh] overflow-y-auto">
+            <button id="closeCreateModal" class="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center
+                                              text-xl text-text-muted hover:bg-[#f3f4f6]">
+                <i class="ph ph-x"></i>
+            </button>
+            <h2 id="createModalTitle" class="text-lg font-semibold text-text-main mb-4">Создать новый чат</h2>
+
+            <label class="block text-sm font-medium text-gray-700 mb-2">Название чата</label>
+            <input id="newGroupName" type="text" placeholder="Например: ИДБ-24-18 · Программирование"
+                   class="w-full px-4 py-3 rounded-field border border-gray-200 bg-white
+                              text-sm outline-none focus:border-primary transition-colors mb-4">
+
+            <div class="border-t border-gray-100 pt-4 mb-4">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-sm font-medium text-gray-700">Добавить учебные группы</span>
+                    <button type="button" id="refreshCreateGroupsBtn"
+                            class="text-xs text-primary hover:underline">Обновить список</button>
+                </div>
+                <p class="text-xs text-gray-500 mb-3">
+                    Отметьте нужные группы — все их студенты автоматически попадут в чат.
+                </p>
+                <div id="createGroupsPicker"
+                     class="border border-gray-100 rounded-xl max-h-56 overflow-y-auto bg-white">
+                    <div class="p-4 text-center text-sm text-gray-400">Загрузка...</div>
+                </div>
+                <div id="createGroupsInfo" class="text-xs text-gray-500 mt-2">Ни одна группа не выбрана.</div>
+            </div>
+
+            <div id="newGroupAccessBlock">
+                <div class="flex items-center justify-between gap-4 mb-2">
+                    <span class="text-sm font-medium text-gray-700 leading-snug">Разрешить отправку сообщений студентами</span>
+                    <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input type="checkbox" id="newGroupAccess" class="sr-only peer" checked>
+                        <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none
+                                        rounded-full peer peer-checked:after:translate-x-full
+                                        peer-checked:after:border-white
+                                        after:content-[''] after:absolute after:top-[2px] after:left-[2px]
+                                        after:bg-white after:border-gray-300 after:border
+                                        after:rounded-full after:h-5 after:w-5 after:transition-all
+                                        peer-checked:bg-primary"></div>
+                    </label>
+                </div>
+                <p class="text-xs text-gray-500 mb-4" id="newGroupAccessLabel">Студенты смогут отправлять сообщения</p>
+            </div>
+
+            <button id="createGroupSubmit" class="flex items-center justify-center w-full py-4 px-5 mt-4
+                                 rounded-field text-base font-medium font-sans text-white
+                                 bg-primary shadow-btn transition-[background,transform] duration-200
+                                 hover:bg-primary-hover">
+                Создать
+            </button>
+        </div>
+    </div>
+
+    <!-- Модалка: Добавление групп в чат -->
+    <div id="addGroupsModal" class="modal-overlay absolute inset-0 z-50 items-center justify-center">
+        <div class="bg-white rounded-lg-base shadow-app max-w-lg w-full mx-4 p-6 relative max-h-[90vh] overflow-y-auto">
+            <button id="closeAddGroupsModal" class="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center
+                                              text-xl text-text-muted hover:bg-[#f3f4f6]">
+                <i class="ph ph-x"></i>
+            </button>
+            <h2 class="text-lg font-semibold text-text-main mb-2">Добавить студентов из групп</h2>
+            <p class="text-sm text-text-muted mb-4">
+                Чат: <span id="addGroupsChatName" class="font-medium text-text-main">—</span>
+            </p>
+
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-sm font-medium text-gray-700">Выберите учебные группы</span>
+                <button type="button" id="refreshAddGroupsBtn"
+                        class="text-xs text-primary hover:underline">Обновить список</button>
+            </div>
+            <p class="text-xs text-gray-500 mb-3">
+                Все студенты выбранных групп будут добавлены в этот чат. Уже состоящие повторно не добавятся.
+            </p>
+
+            <div id="addGroupsPicker"
+                 class="border border-gray-100 rounded-xl max-h-72 overflow-y-auto bg-white">
+                <div class="p-4 text-center text-sm text-gray-400">Загрузка...</div>
+            </div>
+            <div id="addGroupsInfo" class="text-xs text-gray-500 mt-2">Ни одна группа не выбрана.</div>
+
+            <button id="addGroupsSubmit" class="flex items-center justify-center w-full py-4 px-5 mt-4
+                                 rounded-field text-base font-medium font-sans text-white
+                                 bg-primary shadow-btn transition-[background,transform] duration-200
+                                 hover:bg-primary-hover">
+                Добавить в чат
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Меню прикрепления файлов -->
+<div id="attachMenu" class="hidden fixed bg-white rounded-xl shadow-lg border border-[#e5e7eb] p-1.5 w-[195px] z-[9999]">
+    <button id="attachImageBtn" type="button" class="flex items-center gap-3 w-full px-3 py-2 text-sm text-text-main hover:bg-gray-50 rounded-lg transition-colors text-left" style="white-space: nowrap;">
+        <i class="ph ph-image text-xl text-primary"></i>
+        <span>Отправить фото</span>
+    </button>
+    <button id="attachVideoBtn" type="button" class="flex items-center gap-3 w-full px-3 py-2 text-sm text-text-main hover:bg-gray-50 rounded-lg transition-colors text-left" style="white-space: nowrap;">
+        <i class="ph ph-video-camera text-xl text-primary"></i>
+        <span>Отправить видео</span>
+    </button>
+    <button id="attachFileBtn" type="button" class="flex items-center gap-3 w-full px-3 py-2 text-sm text-text-main hover:bg-gray-50 rounded-lg transition-colors text-left" style="white-space: nowrap;">
+        <i class="ph ph-file text-xl text-primary"></i>
+        <span>Отправить файл</span>
+    </button>
+</div>
+
+<!-- Контекстное меню сообщения -->
+<div id="messageContextMenu" class="hidden fixed bg-white rounded-xl shadow-lg border border-[#e5e7eb] p-1.5 w-60 z-[9999] flex flex-col gap-0.5">
+    <button id="ctxEditBtn" class="hidden flex items-center gap-3 w-full px-3 py-2 text-sm text-text-main hover:bg-gray-50 rounded-lg transition-colors text-left">
+        <i class="ph ph-pencil-simple text-lg text-primary"></i>
+        <span>Редактировать</span>
+    </button>
+    <button id="ctxReadBtn" class="hidden flex items-center gap-3 w-full px-3 py-2 text-sm text-text-main hover:bg-gray-50 rounded-lg transition-colors text-left">
+        <i class="ph ph-checks text-lg text-primary"></i>
+        <span>Кто прочитал</span>
+    </button>
+    <button id="ctxDeleteBtn" class="hidden flex items-center gap-3 w-full px-3 py-2 text-sm text-red-500 hover:bg-red-50 rounded-lg transition-colors text-left">
+        <i class="ph ph-trash text-lg"></i>
+        <span>Удалить</span>
+    </button>
+</div>
+
+<!-- Модалка: Статус прочтения сообщения -->
+<div id="readStatusModal" class="fixed inset-0 bg-black/40 backdrop-blur-sm z-[9999] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-[18px] shadow-app w-[90%] max-w-[440px] p-5 relative">
+        <button onclick="document.getElementById('readStatusModal').classList.add('hidden'); document.getElementById('readStatusModal').classList.remove('flex');"
+                class="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-xl text-gray-500 hover:bg-gray-100 transition-colors">
+            <i class="ph ph-x"></i>
+        </button>
+        <h2 class="text-lg font-semibold text-text-main mb-3 flex items-center gap-2 pr-6">
+            <i class="ph ph-checks text-primary"></i> Просмотры сообщения
+        </h2>
+        <div id="readStatusSummary" class="mb-3"></div>
+        <div id="readStatusBody" class="max-h-72 overflow-y-auto pr-1"></div>
+    </div>
+</div>
+
+<!-- Модалка: Подтверждение удаления сообщения -->
+<div id="deleteMessageModal" class="fixed inset-0 bg-black/40 backdrop-blur-sm z-[9999] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-[18px] shadow-app w-[90%] max-w-sm relative text-center" style="padding: 24px 32px;">
+        <h2 class="text-lg font-semibold text-text-main mb-2">Удалить сообщение?</h2>
+        <p class="text-sm text-gray-500 mb-6">Это действие нельзя будет отменить.</p>
+        <div class="flex gap-3">
+            <button id="cancelDeleteBtn" class="flex-1 py-3 rounded-xl text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition-colors">
+                Отмена
+            </button>
+            <button id="confirmDeleteBtn" class="flex-1 py-3 rounded-xl text-sm font-medium text-white bg-red-500 hover:bg-red-600 transition-colors shadow-sm">
+                Удалить
+            </button>
+        </div>
+    </div>
+</div>
+
+<template id="tmpl-chat-item">
+    <div class="chat-item flex items-center px-[15px] py-3 rounded-md-base cursor-pointer transition-colors duration-200 mb-[5px] relative hover:bg-[#f8f9fa]">
+        <div class="w-12 h-12 rounded-full bg-[#e5e7eb] flex items-center justify-center text-[#9ca3af] text-2xl mr-[15px] shrink-0">
+            <i class="ph ph-users-three"></i>
+        </div>
+        <div class="flex-1 min-w-0">
+            <div class="chat-name font-medium text-[15px] text-text-main mb-1 truncate"></div>
+            <div class="chat-last text-[13px] text-text-muted truncate"></div>
+        </div>
+        <div class="chat-meta-right flex items-center gap-1.5 ml-2 shrink-0"></div>
+    </div>
+</template>
+
+<template id="tmpl-message-own">
+    <div class="message-item flex items-end max-w-[480px] self-end flex-row-reverse max-md:max-w-[90%]">
+        <div class="msg-bubble-wrap">
+            <div class="px-4 py-3 rounded-md-base text-sm leading-snug bg-msg-own text-white rounded-br-[4px] shadow-bubble-other bubble-text"></div>
+            <div class="msg-reactions-host"></div>
+        </div>
+    </div>
+</template>
+
+<template id="tmpl-message-other">
+    <div class="message-item flex items-end max-w-[480px] self-start max-md:max-w-[90%]">
+        <div class="w-9 h-9 rounded-full bg-[#e5e7eb] flex items-center justify-center text-[#9ca3af] text-[22px] mr-[10px] mb-[2px] shrink-0">
+            <i class="ph ph-user"></i>
+        </div>
+        <div class="msg-bubble-wrap">
+            <div class="msg-author-name text-xs text-text-muted mb-1 ml-1 leading-tight"></div>
+            <div class="px-4 py-3 rounded-md-base text-sm leading-snug bg-white text-text-main rounded-bl-[4px] border border-[#f0f0f0] shadow-bubble-other bubble-text"></div>
+            <div class="msg-reactions-host"></div>
+        </div>
+    </div>
+</template>
+
+<script type="module" src="js/chatT.js?v=6"></script>
+</body>
+</html>

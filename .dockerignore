@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/.vs/
+**/.idea/
+**/.git/
+**/node_modules/
+**/uploads/
+*.user
+*.suo
+*.log
+appsettings.Local.json
+appsettings.Production.json
+.env

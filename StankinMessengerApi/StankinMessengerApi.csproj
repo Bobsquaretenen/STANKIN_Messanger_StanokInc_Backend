@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <RootNamespace>StankinMessengerApi</RootNamespace>
+        <UserSecretsId>stankin-messenger-api-2026</UserSecretsId>
+
+        <!-- Встроенный генератор OpenAPI не используется -->
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <OpenApiGenerateDocuments>false</OpenApiGenerateDocuments>
+        <EnableOpenApiSourceGenerator>false</EnableOpenApiSourceGenerator>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.5" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.4" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.4" />
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- SQL-скрипт схемы БД встраивается в сборку и применяется при старте -->
+        <EmbeddedResource Include="Data\Sql\schema.sql" />
+        <None Remove="Data\Sql\schema.sql" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- Загруженные пользователями файлы и инструменты фронтенда не являются частью сборки -->
+        <Content Remove="uploads\**" />
+        <None Remove="uploads\**" />
+        <Content Remove="node_modules\**" />
+        <None Remove="node_modules\**" />
+        <Content Remove="package.json;package-lock.json;tailwind.config.js" />
+        <None Include="package.json;tailwind.config.js" />
+    </ItemGroup>
+
+</Project>

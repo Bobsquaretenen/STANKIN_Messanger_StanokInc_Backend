@@ -1,0 +1,28 @@
+{
+  "name": "stankin_messanger_stanokinc_backend",
+  "version": "1.0.0",
+  "description": "Инструкция описывает полный процесс запуска проекта ASP.NET Core Minimal API с PostgreSQL на новом ПК, где из инструментов разработки установлен только Rider.",
+  "main": "index.js",
+  "scripts": {
+    "build:css": "tailwindcss -i ./wwwroot/css/input.css -o ./wwwroot/css/tailwind.css --minify",
+    "watch:css": "tailwindcss -i ./wwwroot/css/input.css -o ./wwwroot/css/tailwind.css --watch"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SHA-suv/STANKIN_Messanger_StanokInc_Frontend.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/SHA-suv/STANKIN_Messanger_StanokInc_Frontend/issues"
+  },
+  "homepage": "https://github.com/SHA-suv/STANKIN_Messanger_StanokInc_Frontend#readme",
+  "devDependencies": {
+    "tailwindcss": "^3.4.1"
+  },
+  "dependencies": {
+    "@phosphor-icons/web": "^2.1.2"
+  }
+}

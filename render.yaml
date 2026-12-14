@@ -1,0 +1,33 @@
+# Render Blueprint — автоматическое развёртывание STANKIN Мессенджера (Web Service + PostgreSQL)
+# Документация: см. DEPLOY_RENDER_GUIDE.md
+
+services:
+  - type: web
+    name: stankin-messenger
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: stankin-messenger-db
+          property: connectionString
+      - key: Jwt__Key
+        generateValue: true
+      - key: Seed__AdminLogin
+        value: admin
+      - key: Seed__AdminPassword
+        value: admin123
+      - key: Seed__DemoData
+        value: "true"
+
+databases:
+  - name: stankin-messenger-db
+    databaseName: stankin_messenger
+    user: stankin
+    plan: free

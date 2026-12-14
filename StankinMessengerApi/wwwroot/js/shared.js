@@ -312,7 +312,6 @@ export async function loadMessages(chatId, opts = {}) {
         msgs = await res.json();
     } catch { return; }
 
-    // Проверяем, не переключился ли пользователь на другой чат пока шёл запрос
     if (chatState.activeChatId !== chatId) return;
 
     const wasNearBottom = opts.scrollToBottom ||
@@ -451,11 +450,22 @@ function renderMessageContent(bubble, m, isOwn) {
         const icon = isAudio ? 'ph-phone-call' : 'ph-video-camera';
         const label = isAudio ? 'Присоединиться к голосовому звонку' : 'Присоединиться к видеозвонку';
 
-        bubble.classList.remove('bg-msg-own', 'bg-white', 'text-text-main', 'text-white');
-        bubble.classList.add('bg-primary/20', 'text-primary');
+        bubble.classList.remove(
+            'bg-primary/20', 'text-primary', 'bg-slate-600'
+        );
+        bubble.style.backgroundColor = '';
+        bubble.style.color = '';
+
+        if (isOwn) {
+            bubble.classList.remove('bg-white', 'text-text-main', 'border', 'border-[#f0f0f0]');
+            bubble.classList.add('bg-msg-own', 'text-white');
+        } else {
+            bubble.classList.remove('bg-msg-own', 'text-white');
+            bubble.classList.add('bg-white', 'text-text-main', 'border', 'border-[#f0f0f0]');
+        }
 
         const callDiv = document.createElement('div');
-        callDiv.className = 'flex items-center gap-2 cursor-pointer hover:opacity-80 py-1';
+        callDiv.className = 'flex items-center gap-2 cursor-pointer hover:opacity-90 py-1';
         callDiv.innerHTML = `<i class="ph-fill ${icon} text-xl"></i><span class="font-medium">${label}</span>`;
         callDiv.addEventListener('click', () => joinCallFromChat(m.idChat, isAudio ? 'audio' : 'video'));
         bubble.appendChild(callDiv);

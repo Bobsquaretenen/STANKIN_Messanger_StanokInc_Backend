@@ -471,18 +471,7 @@ export class VideoCallManager {
 
     updateModeBadge(mode) {
         this.mode = mode === 'audio' ? 'audio' : 'video';
-        const txt = document.getElementById('callModeText');
-        const badge = document.getElementById('callModeBadge');
-        if (txt && badge) {
-            if (this.mode === 'audio') {
-                txt.textContent = 'Голосовой вызов';
-                badge.querySelector('i').className = 'ph ph-phone-call';
-            } else {
-                txt.textContent = 'Видеозвонок';
-                badge.querySelector('i').className = 'ph ph-video-camera';
-            }
-        }
-        // Для голосового вызова полностью убираем кнопку включения камеры
+
         if (this.camBtn) {
             if (this.mode === 'audio') {
                 this.camBtn.classList.add('hidden');

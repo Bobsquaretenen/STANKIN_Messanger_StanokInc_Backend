@@ -1,0 +1,5 @@
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Host=localhost;Port=5432;Database=stankin_messenger;Username=postgres;Password=YOUR_LOCAL_POSTGRES_PASSWORD"
+  }
+}

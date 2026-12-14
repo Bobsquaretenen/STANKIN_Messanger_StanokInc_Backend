@@ -1,184 +1,314 @@
-# Stankin Messenger — Инструкция по запуску
+# СТАНКИН Мессенджер
 
-Инструкция описывает полный процесс запуска проекта ASP.NET Core Minimal API с PostgreSQL на новом ПК, где из инструментов разработки установлен только Rider.
+Корпоративный учебный мессенджер для студентов, преподавателей и администраторов МГТУ «СТАНКИН».
+
+**Стек технологий:** ASP.NET Core 10 (Minimal API, C#) · PostgreSQL 16/18 (3 схемы: `identity`, `chat`, `storage`) · JWT (HS256) · WebSockets · WebRTC (видео- и голосовые вызовы + демонстрация экрана) · HTML5 / Tailwind CSS / Vanilla ES Modules.
 
 ---
 
-## 1. Установка необходимого ПО
+## Содержание
 
-### 1.1. .NET 10 SDK
+1. [Возможности системы](#1-возможности-системы)
+2. [Структура репозитория](#2-структура-репозитория)
+3. [Стартовые учётные записи (создаются автоматически)](#3-стартовые-учётные-записи-создаются-автоматически)
+4. [Локальная установка и запуск — Windows](#4-локальная-установка-и-запуск--windows)
+5. [Локальная установка и запуск — Linux](#5-локальная-установка-и-запуск--linux)
+6. [Локальная установка и запуск — macOS](#6-локальная-установка-и-запуск--macos)
+7. [Импорт учебных групп из Excel](#7-импорт-учебных-групп-из-excel)
+8. [Документация по GitHub, CI/CD, Render и БД](#8-документация-по-github-cicd-render-и-бд)
+9. [Частые проблемы и решения](#9-частые-проблемы-и-решения)
 
-Проект нацелен на `net10.0`, нужен именно .NET 10 SDK.
+---
 
-**Через PowerShell (от имени администратора):**
+## 1. Возможности системы
+
+- **Аутентификация и безопасность:** вход студентов по номеру студенческого билета, преподавателей и администраторов — по текстовому логину; JWT-сессии (`HS256`), PBKDF2-хэширование паролей.
+- **Просмотры сообщений и реакции:** автоматический учёт прочтений (`chat.message_reads`), кликабельный счётчик `✓✓ X/Y`, модальное окно «Кто прочитал / Кто не прочитал» с временем прочтения; реакции эмодзи (`chat.message_reactions`) с лимитами (1 для студента, до 3 для преподавателя).
+- **Обмен сообщениями и медиа (до 50 МБ):** текстовые сообщения, правка и удаление, отправка изображений (с лайтбоксом), видео (с Range-стримингом), файлов/документов (`storage.files` + `chat.message_attachments`) и запись голосовых сообщений (`MediaRecorder`).
+- **Управление чатами:** создание групповых чатов с привязкой к учебным группам (`ИДБ-24-18`), режим модерации «Только для чтения», глобальный поиск по чатам и текстам сообщений.
+- **WebSockets и WebRTC:** мгновенная доставка событий по `/ws`, групповые видеозвонки и голосовые вызовы (инициация только преподавателем, автозавершение конференций при выходе преподавателя), демонстрация экрана с окном предпросмотра («Скрыть / Показать») и учёт посещаемости на занятии.
+- **Панель администратора:** управление группами и преподавателями, массовый импорт студентов из Excel/CSV с генерацией и выгрузкой паролей, персистентный журнал последних действий в `storage.story`.
+
+---
+
+## 2. Структура репозитория
+
+```text
+.
+├── StankinMessenger.sln                 # Решение для JetBrains Rider / Visual Studio / dotnet CLI
+├── Dockerfile                           # Мультистейдж Docker-образ (.NET 10) для Render и контейнеров
+├── .dockerignore                        # Исключения для Docker-сборки
+├── render.yaml                          # Render Blueprint (Web Service + PostgreSQL)
+├── .github/workflows/ci.yml             # GitHub Actions CI/CD пайплайн
+├── messenger_db_backup.sql              # Официальный 3-схемный дамп PostgreSQL (identity, chat, storage)
+├── ERD-diagram.jpg                      # ER-диаграмма базы данных
+├── import_samples/                      # Готовые Excel-файлы (.xlsx) для массового импорта групп
+│   ├── group_IDB_24_20.xlsx             # Группа ИДБ-24-20 (10 студентов)
+│   ├── group_IDB_24_21.xlsx             # Группа ИДБ-24-21 (10 студентов)
+│   ├── group_IST_24_05.xlsx             # Группа ИСТ-24-05 (8 студентов)
+│   └── multi_groups_batch.xlsx          # Сразу 3 группы: ИДБ-25-01, ИДБ-25-02, АДБ-24-11 (12 студентов)
+├── README.md                            # Полная локальная инструкция (Windows / Linux / macOS)
+├── README_RIDER.md                      # Подробное руководство по запуску в JetBrains Rider
+├── README_DB.md                         # Документация схемы базы данных
+├── GITHUB_AND_CICD_GUIDE.md             # Выгрузка в main на GitHub и командный CI/CD
+├── DEPLOY_RENDER_GUIDE.md               # Деплой на Render.com, настройка БД и учётные данные
+└── StankinMessengerApi/
+    ├── StankinMessengerApi.csproj       # Проект ASP.NET Core 10
+    ├── Program.cs                       # Конфигурация DI, JWT, WebSockets, Reverse Proxy и маршрутов
+    ├── appsettings.json                 # Общие настройки (без персональных паролей)
+    ├── appsettings.Local.json.example   # Шаблон локального конфига (копируется в appsettings.Local.json)
+    ├── Data/                            # AppDbContext, DbInitializer, встроенный Data/Sql/schema.sql
+    ├── Models/                          # Сущности БД (identity, chat, storage) и DTO
+    ├── Services/                        # JWT, PBKDF2, FileStorage, RealtimeHub, ConnectionStringHelper
+    ├── Endpoints/                       # Auth, Chat, Message, Admin, WebSocket маршруты
+    └── wwwroot/                         # Фронтенд (HTML, Tailwind CSS + app.css, ES Modules, локальные иконки)
+```
+
+---
+
+## 3. Стартовые учётные записи (создаются автоматически)
+
+При первом запуске на пустой базе данных приложение **само создаёт базу `stankin_messenger`** (если её ещё нет), применяет все 3 схемы (`identity`, `chat`, `storage`) и заполняет стартовые данные:
+
+| Роль | Логин / Студенческий билет | Пароль | ФИО / Описание |
+| :--- | :--- | :--- | :--- |
+| **Администратор** | `admin` | `admin123` | Администратор (доступ в панель управления) |
+| **Преподаватель** | `teacher` | `teacher123` | Петров Пётр Петрович (владелец чата «ИДБ-24-18 · Программирование») |
+| **Студент (ИДБ-24-18)** | `241801` | `student123` | Иванов Иван Иванович |
+| **Студент (ИДБ-24-18)** | `241802` | `student123` | Смирнова Анна Сергеевна |
+| **Студент (ИДБ-24-18)** | `241803` | `student123` | Кузнецов Дмитрий Олегович |
+| **Студент (ИДБ-24-19)** | `241901` | `student123` | Попова Мария Андреевна |
+| **Студент (ИДБ-24-19)** | `241902` | `student123` | Соколов Артём Игоревич |
+
+> **Важно:** в продакшене (например, на Render) обязательно измените пароль администратора через переменную окружения `Seed__AdminPassword` и задайте уникальный ключ подписи `Jwt__Key` (минимум 32 символа).
+
+---
+
+## 4. Локальная установка и запуск — Windows
+
+### Шаг 1. Установите .NET 10 SDK, Git и PostgreSQL
+Откройте **PowerShell** от имени администратора:
 
 ```powershell
+# Установка .NET 10 SDK и Git через winget
 winget install Microsoft.DotNet.SDK.10
+winget install Git.Git
 ```
 
-**Вручную:** https://dotnet.microsoft.com/download/dotnet/10.0 → скачать SDK 10.0.x для Windows x64.
+Установите **PostgreSQL 16–18**:
+- Скачайте установщик с https://www.postgresql.org/download/windows/ (или `winget install PostgreSQL.PostgreSQL.16`).
+- Во время установки задайте и запомните пароль пользователя `postgres`, порт оставьте `5432`.
+- Убедитесь, что служба PostgreSQL запущена (`Win+R` → `services.msc` → `postgresql-x64-*` → «Выполняется»).
 
-Проверка:
-
+Проверьте установку в новом окне PowerShell:
 ```powershell
-dotnet --version
+dotnet --version   # должно быть 10.0.x
+git --version
 ```
 
-После установки **перезапустите Rider**.
-
-### 1.2. PostgreSQL и pgAdmin
-
-1. Откройте https://www.postgresql.org/download/windows/
-2. Скачайте PostgreSQL 16 (или новее) для Windows x64.
-3. Установщик:
-   - Пароль пользователя `postgres` — задайте и **запомните** (например, `secret`).
-   - Порт — оставьте `5432`.
-   - Stack Builder — можно не запускать.
-
-pgAdmin появится в меню «Пуск» вместе с PostgreSQL.
-
----
-
-## 2. Клонирование репозитория
-
-### Через Rider
-
-1. Откройте Rider → **Git → Clone**.
-2. Вставьте ссылку на репозиторий:
-   ```
-   https://github.com/ВАШ_ЛОГИН/ВАШ_РЕПОЗИТОРИЙ.git
-   ```
-3. Выберите папку и нажмите **Clone**.
-4. На запрос «Trust and Open» → **Trust Project**.
-
-### Через терминал
-
+### Шаг 2. Клонируйте репозиторий и настройте подключение к БД
 ```powershell
-git clone https://github.com/ВАШ_ЛОГИН/ВАШ_РЕПОЗИТОРИЙ.git
+git clone https://github.com/Bobsquaretenen/STANKIN_Messanger_StanokInc_Backend.git
+cd STANKIN_Messanger_StanokInc_Backend
+
+# Создаём локальный файл секретов (он уже в .gitignore и не попадёт в Git)
+Copy-Item StankinMessengerApi\appsettings.Local.json.example StankinMessengerApi\appsettings.Local.json
 ```
 
-Затем в Rider: **File → Open** → папка проекта.
-
----
-
-## 3. Восстановление зависимостей
-
-Откройте вкладку **Terminal** в Rider и выполните:
-
-```bash
-dotnet restore
-```
-
-Будут скачаны NuGet-пакеты: Entity Framework Core, Npgsql и другие.
-
-Если Rider всё ещё показывает ошибки — **File → Invalidate Caches / Restart**.
-
----
-
-## 4. Настройка подключения к базе данных
-
-Откройте `appsettings.json` и замените `ВАШ_ПАРОЛЬ` на пароль пользователя `postgres`:
-
+Откройте `StankinMessengerApi\appsettings.Local.json` и укажите ваш пароль пользователя `postgres`:
 ```json
-"ConnectionStrings": {
-    "DefaultConnection": "Host=localhost;Port=5432;Database=messenger;Username=postgres;Password=ВАШ_ПАРОЛЬ"
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Host=localhost;Port=5432;Database=stankin_messenger;Username=postgres;Password=ВАШ_ПАРОЛЬ_POSTGRES"
+  }
 }
 ```
 
-Пример:
-
-```json
-"DefaultConnection": "Host=localhost;Port=5432;Database=messenger;Username=postgres;Password=secret"
+### Шаг 3. Сборка и запуск
+**Вариант A — через терминал:**
+```powershell
+dotnet restore StankinMessenger.sln
+dotnet build StankinMessenger.sln
+dotnet run --project StankinMessengerApi --launch-profile http
 ```
 
-Сохраните файл (Ctrl+S).
+**Вариант B — через JetBrains Rider:**
+1. Откройте `StankinMessenger.sln` в JetBrains Rider.
+2. Выберите профиль запуска `StankinMessengerApi: http` (`http://localhost:5230`) или `https` (`https://localhost:7215`).
+3. Нажмите **Run (Shift+F10)**.
+
+> Для работы профиля `https` один раз выполните в терминале: `dotnet dev-certs https --trust`.
+
+Откройте в браузере **`http://localhost:5230`** (или **`https://localhost:7215`**). База данных `stankin_messenger`, все таблицы и стартовые пользователи создадутся автоматически!
 
 ---
 
-## 5. Создание базы данных и импорт схемы
+## 5. Локальная установка и запуск — Linux
 
-### 5.1. Создайте пустую базу
+### Шаг 1. Установка .NET 10 SDK и Git
 
-1. Откройте **pgAdmin 4**.
-2. Введите пароль `postgres`.
-3. Правой кнопкой по **Databases** → **Create** → **Database...**.
-4. Имя: `messenger`. Нажмите **Save**.
+#### Ubuntu / Debian (22.04 / 24.04 / Debian 12+)
+```bash
+sudo apt update && sudo apt install -y curl git ca-certificates apt-transport-https
 
-### 5.2. Импортируйте схему
+# Установка .NET 10 SDK через официальный скрипт Microsoft (подходит для всех версий Ubuntu/Debian)
+curl -sSL https://dot.net/v1/dotnet-install.sh | bash /dev/stdin --channel 10.0
 
-1. Правой кнопкой по базе `messenger` → **Query Tool**.
-2. Откройте файл `messenger_db_backup.sql` (из репозитория).
-3. **Удалите** из файла строки `\restrict` и `\unrestrict` — pgAdmin их не понимает.
-4. Нажмите **Execute** (F5).
+echo 'export DOTNET_ROOT="$HOME/.dotnet"' >> ~/.bashrc
+echo 'export PATH="$HOME/.dotnet:$PATH"' >> ~/.bashrc
+source ~/.bashrc
 
-Должно появиться **Query returned successfully**.
+dotnet --version   # 10.0.x
+```
+*(Если в вашем репозитории уже доступен пакет `dotnet-sdk-10.0`, можно установить через `sudo apt install -y dotnet-sdk-10.0`.)*
 
-### 5.3. Проверьте таблицы
-
-Правой кнопкой по `messenger` → **Refresh** → **Schemas → public → Tables**. Должны быть:
-- `users`
-- `group_chat`
-- `message`
-- `chat_members`
-
-### 5.4. Если дамп пустой — добавьте пользователей
-
-```sql
-INSERT INTO public.users (login, password_hash, full_name, study_group, role) VALUES
-('admin',    'admin', 'Администратор Системы',    NULL,        'admin'),
-('teacher1', '12345', 'Иванов Иван Иванович',     NULL,        'teacher'),
-('student1', '12345', 'Петров Пётр Петрович',     'ИДБ-22-01', 'student'),
-('student2', '12345', 'Смирнов Алексей Олегович', 'ИДБ-22-01', 'student');
+#### Fedora
+```bash
+sudo dnf install -y git dotnet-sdk-10.0
 ```
 
----
-
-## 6. Запуск проекта
-
-1. В правом верхнем углу Rider выберите конфигурацию **StankinMessengerApi**.
-2. Нажмите **Run** (Shift+F10).
-3. Дождитесь строки в консоли:
-   ```
-   Now listening on: http://localhost:5230
-   ```
-4. Откройте в браузере: `http://localhost:5230/`.
-
----
-
-## 7. Учётные записи для входа
-
-| Роль | Логин | Пароль |
-|---|---|---|
-| Преподаватель | `teacher1` | `12345` |
-| Студент | `student1` | `12345` |
-| Администратор | `admin` | `admin` |
-
----
-
-## 8. Возможные проблемы
-
-| Ошибка | Решение |
-|---|---|
-| Rider не видит .NET 10 SDK | Установите SDK, перезапустите Rider |
-| `dotnet restore` падает | Проверьте интернет, попробуйте `dotnet restore --interactive` |
-| Ошибка подключения к БД | Проверьте `appsettings.json` и наличие базы `messenger` в pgAdmin |
-| `relation "users" does not exist` | Схема не импортирована — выполните п. 5.2 |
-| `password authentication failed` | Неверный пароль — проверьте `appsettings.json` |
-| Ошибка `\restrict` при импорте | Удалите строки `\restrict` и `\unrestrict` из SQL-файла |
-| Вход даёт 401 Unauthorized | Нет пользователей в БД — добавьте через SQL (п. 5.4) |
-| Порт 5230 занят | Измените порт в `Properties/launchSettings.json` |
-
----
-
-## 9. Краткая шпаргалка
-
-Для повторного запуска на уже настроенном ПК:
-
-```
-1. Открыть проект в Rider.
-2. Убедиться, что PostgreSQL запущен (Служба Windows: postgresql-x64-16).
-3. Run (Shift+F10).
-4. Открыть http://localhost:5230/.
+#### Arch Linux
+```bash
+sudo pacman -S --needed git dotnet-sdk
 ```
 
-Всё остальное — только для первой настройки.
+### Шаг 2. Установка и настройка PostgreSQL
+
+#### Ubuntu / Debian
+```bash
+sudo apt install -y postgresql postgresql-contrib
+sudo systemctl enable --now postgresql
+```
+
+#### Fedora
+```bash
+sudo dnf install -y postgresql-server postgresql-contrib
+sudo postgresql-setup --initdb
+sudo systemctl enable --now postgresql
+```
+
+#### Arch Linux
+```bash
+sudo pacman -S --needed postgresql
+sudo -iu postgres initdb -D /var/lib/postgres/data
+sudo systemctl enable --now postgresql
+```
+
+Задайте пароль пользователю `postgres`:
+```bash
+sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'postgres';"
+```
+> **Важно для Linux (метод аутентификации):** если при запуске появляется ошибка `Ident authentication failed` или `Peer authentication failed`, откройте `/etc/postgresql/*/main/pg_hba.conf` (на Fedora/Arch: `/var/lib/postgres/data/pg_hba.conf`), замените для `127.0.0.1/32` и `::1/128` метод `ident`/`peer` на `scram-sha-256` (или `md5`) и перезапустите службу:
+> ```bash
+> sudo systemctl restart postgresql
+> ```
+
+### Шаг 3. Клонирование, настройка и запуск
+```bash
+git clone https://github.com/Bobsquaretenen/STANKIN_Messanger_StanokInc_Backend.git
+cd STANKIN_Messanger_StanokInc_Backend
+
+cp StankinMessengerApi/appsettings.Local.json.example StankinMessengerApi/appsettings.Local.json
+# Отредактируйте пароль в StankinMessengerApi/appsettings.Local.json (если задали не 'postgres')
+nano StankinMessengerApi/appsettings.Local.json
+
+dotnet restore StankinMessenger.sln
+dotnet build StankinMessenger.sln
+dotnet run --project StankinMessengerApi --launch-profile http
+```
+
+Приложение доступно по адресу **`http://localhost:5230`**.
+
+---
+
+## 6. Локальная установка и запуск — macOS
+
+Подходит для **Apple Silicon (M1/M2/M3/M4)** и **Intel Mac**.
+
+### Шаг 1. Установите Homebrew (если ещё не установлен)
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+### Шаг 2. Установите .NET 10 SDK, Git и PostgreSQL
+```bash
+# 1. Git и PostgreSQL 16
+brew install git postgresql@16
+
+# 2. Добавляем утилиты PostgreSQL в PATH (для Apple Silicon: /opt/homebrew/..., для Intel: /usr/local/...)
+echo 'export PATH="$(brew --prefix postgresql@16)/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+
+# 3. Запускаем PostgreSQL как фоновую службу
+brew services start postgresql@16
+
+# 4. Устанавливаем .NET 10 SDK (через Homebrew cask или официальный .pkg с https://dotnet.microsoft.com/download/dotnet/10.0)
+brew install --cask dotnet-sdk
+dotnet --version   # должно быть 10.0.x
+```
+
+### Шаг 3. Создайте роль `postgres` с паролем
+По умолчанию Homebrew создаёт суперпользователя с вашим системным именем macOS, а роли `postgres` может не быть. Создайте её одной командой:
+```bash
+psql postgres -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'postgres') THEN CREATE ROLE postgres WITH SUPERUSER LOGIN PASSWORD 'postgres'; ELSE ALTER ROLE postgres WITH PASSWORD 'postgres'; END IF; END \$\$;"
+```
+
+### Шаг 4. Клонируйте, настройте и запустите проект
+```bash
+git clone https://github.com/Bobsquaretenen/STANKIN_Messanger_StanokInc_Backend.git
+cd STANKIN_Messanger_StanokInc_Backend
+
+cp StankinMessengerApi/appsettings.Local.json.example StankinMessengerApi/appsettings.Local.json
+# При необходимости укажите свой пароль в StankinMessengerApi/appsettings.Local.json
+
+# (Опционально) доверяем HTTPS-сертификату разработчика в Keychain для WebRTC/микрофона
+dotnet dev-certs https --trust
+
+dotnet restore StankinMessenger.sln
+dotnet build StankinMessenger.sln
+dotnet run --project StankinMessengerApi --launch-profile http
+```
+
+Откройте **`http://localhost:5230`** (или **`https://localhost:7215`** при профиле `https`).
+
+> **Запуск через JetBrains Rider на macOS:** откройте `StankinMessenger.sln` в Rider, убедитесь в настройках **Settings → Build, Execution, Deployment → Toolset and Build**, что выбран `.NET 10 SDK`, и нажмите **Run**.
+
+---
+
+## 7. Импорт учебных групп из Excel
+
+В папке [`import_samples/`](./import_samples) подготовлены 4 проверенных файла `.xlsx` в точном формате, который принимает панель администратора (`ФИО`, `Номер студенческого`, `Группа`):
+
+| Файл | Группы | Кол-во студентов | Диапазон студенческих |
+| :--- | :--- | :---: | :--- |
+| [`import_samples/group_IDB_24_20.xlsx`](./import_samples/group_IDB_24_20.xlsx) | `ИДБ-24-20` | 10 | `242001` – `242010` |
+| [`import_samples/group_IDB_24_21.xlsx`](./import_samples/group_IDB_24_21.xlsx) | `ИДБ-24-21` | 10 | `242101` – `242110` |
+| [`import_samples/group_IST_24_05.xlsx`](./import_samples/group_IST_24_05.xlsx) | `ИСТ-24-05` | 8 | `240501` – `240508` |
+| [`import_samples/multi_groups_batch.xlsx`](./import_samples/multi_groups_batch.xlsx) | `ИДБ-25-01`, `ИДБ-25-02`, `АДБ-24-11` | 12 | `250101`–`250104`, `250201`–`250204`, `241101`–`241104` |
+
+**Как импортировать:**
+1. Войдите под администратором (`admin` / `admin123`).
+2. Перейдите на вкладку **«Учебные группы»** → нажмите **«ИМПОРТ ИЗ EXCEL»**.
+3. Выберите любой файл из `import_samples/` → проверьте предпросмотр → нажмите **«Создать N студентов»**.
+4. Сохраните сгенерированные пароли кнопкой **«Скачать TXT»** или **«Скачать CSV»**.
+
+---
+
+## 8. Документация по GitHub, CI/CD, Render и БД
+
+- [GITHUB_AND_CICD_GUIDE.md](./GITHUB_AND_CICD_GUIDE.md) — выгрузка готового проекта в ветку `main` на GitHub и командный процесс CI/CD.
+- [DEPLOY_RENDER_GUIDE.md](./DEPLOY_RENDER_GUIDE.md) — пошаговый бесплатный деплой на **Render.com**, настройка PostgreSQL, автозаполнение БД и учётные данные для входа.
+- [README_RIDER.md](./README_RIDER.md) — подробная инструкция по работе с проектом в **JetBrains Rider**.
+- [README_DB.md](./README_DB.md) — подробное описание 3-схемной базы данных (`identity`, `chat`, `storage`) и [ER-диаграмма](./ERD-diagram.jpg).
+
+---
+
+## 9. Частые проблемы и решения
+
+| Проблема | Причина и решение |
+| :--- | :--- |
+| `28P01: password authentication failed` | Неверный пароль PostgreSQL. Обновите `Password=...` в `StankinMessengerApi/appsettings.Local.json`. |
+| `dotnet: command not found` (Linux/macOS) | Добавьте `$HOME/.dotnet` в `PATH` и перезапустите терминал / Rider. |
+| `Port 5230 already in use` | Закройте предыдущий экземпляр приложения или измените порт в `StankinMessengerApi/Properties/launchSettings.json`. |
+| Камера/микрофон не работают по сети (не localhost) | Браузеры требуют HTTPS на не-localhost адресах — используйте профиль `https` (`dotnet dev-certs https --trust`) или задеплойте на Render (HTTPS выдаётся автоматически). |
+| Файл не импортируется из Excel | Убедитесь, что в первой строке заголовки `ФИО`, `Номер студенческого`, `Группа`, а формат группы — 3 заглавные русские буквы и цифры (`ИДБ-24-20`). |

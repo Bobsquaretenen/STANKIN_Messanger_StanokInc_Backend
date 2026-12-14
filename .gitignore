@@ -4,9 +4,11 @@
 [Dd]ebug/
 [Rr]elease/
 publish/
+publish_check/
 
 # IDE
 .vs/
+.vscode/
 .idea/
 *.user
 *.suo
@@ -17,7 +19,12 @@ uploads/
 node_modules/
 npm-debug.log*
 
-# Local secrets
+# Local secrets (никогда не коммитить персональные пароли!)
 appsettings.Production.json
 appsettings.Local.json
 .env
+*.secret.json
+
+# OS
+.DS_Store
+Thumbs.db

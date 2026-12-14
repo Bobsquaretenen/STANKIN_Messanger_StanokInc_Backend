@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using StankinMessengerApi.Data;
@@ -8,6 +9,9 @@ using StankinMessengerApi.Models;
 using StankinMessengerApi.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Опциональный локальный конфиг для персональных паролей разработчика (исключён из Git)
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
 // Поддержка переменной окружения PORT (используется на Render и других облачных хостингах)
 var renderPort = Environment.GetEnvironmentVariable("PORT");
@@ -83,6 +87,15 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+
+// Поддержка обратного прокси (Render, Nginx) для корректного определения HTTPS/схемы
+var forwardedOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+};
+forwardedOptions.KnownIPNetworks.Clear();
+forwardedOptions.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedOptions);
 
 // Автоматическая инициализация / миграция БД и создание администратора
 await DbInitializer.InitializeAsync(app.Services, app.Configuration, app.Logger);

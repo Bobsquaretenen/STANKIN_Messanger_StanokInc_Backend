@@ -369,4 +369,44 @@ public sealed class FunctionalAndRealtimeTests
         await wsStudent.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
         await tClient.DeleteAsync($"/api/chats/{chatId}");
     }
+
+    [Fact]
+    public async Task VideoCall_SameUserRejoiningFromSecondTab_IsDeduplicated()
+    {
+        var teacher = await _factory.LoginAsync("teacher", "teacher123", "teacher");
+        using var tClient = _factory.CreateAuthClient(teacher.Token);
+
+        var chatRes = await tClient.PostAsJsonAsync("/api/chats", new
+        {
+            title = "Тест дедупликации звонка",
+            isOpen = true,
+            groupNames = new[] { "ИДБ-24-18" }
+        });
+        var chatId = JsonDocument.Parse(await chatRes.Content.ReadAsStringAsync()).RootElement.GetProperty("idChat").GetInt32();
+
+        await tClient.PostAsJsonAsync($"/api/chats/{chatId}/call/start", new { mode = "video" });
+
+        using var ws1 = await _factory.ConnectWebSocketAsync(teacher.Token);
+        using var ws2 = await _factory.ConnectWebSocketAsync(teacher.Token);
+        using var c1 = await TestWebAppFactory.ReceiveWsEventOfTypeAsync(ws1, "ws:connected");
+        using var c2 = await TestWebAppFactory.ReceiveWsEventOfTypeAsync(ws2, "ws:connected");
+
+        await TestWebAppFactory.SendWsJsonAsync(ws1, new { type = "call:join", chatId, mode = "video", micOn = true, camOn = true });
+        using var j1 = await TestWebAppFactory.ReceiveWsEventOfTypeAsync(ws1, "call:joined");
+        Assert.Equal(0, j1.RootElement.GetProperty("peers").GetArrayLength());
+
+        // Тот же пользователь открывает вторую вкладку звонка — он НЕ должен видеть сам себя в peers
+        await TestWebAppFactory.SendWsJsonAsync(ws2, new { type = "call:join", chatId, mode = "video", micOn = true, camOn = true });
+        using var j2 = await TestWebAppFactory.ReceiveWsEventOfTypeAsync(ws2, "call:joined");
+        Assert.Equal(0, j2.RootElement.GetProperty("peers").GetArrayLength());
+
+        var statusRes = await tClient.GetAsync($"/api/chats/{chatId}/call/status");
+        using var stDoc = JsonDocument.Parse(await statusRes.Content.ReadAsStringAsync());
+        Assert.Equal(1, stDoc.RootElement.GetProperty("participantsCount").GetInt32());
+
+        await tClient.PostAsync($"/api/chats/{chatId}/call/end", null);
+        await ws1.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+        await ws2.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+        await tClient.DeleteAsync($"/api/chats/{chatId}");
+    }
 }

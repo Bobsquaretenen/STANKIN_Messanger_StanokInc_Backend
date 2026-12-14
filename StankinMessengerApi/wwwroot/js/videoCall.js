@@ -335,6 +335,8 @@ export class VideoCallManager {
 
     // ========== WEBRTC PEER CONNECTION ==========
     async connectToPeer(peer, shouldCreateOffer) {
+        if (!peer || !peer.connectionId) return null;
+        if (peer.userId && this.user && peer.userId === this.user.idUser) return null;
         if (this.peers.has(peer.connectionId)) return this.peers.get(peer.connectionId);
 
         const pc = new RTCPeerConnection(ICE_CONFIG);

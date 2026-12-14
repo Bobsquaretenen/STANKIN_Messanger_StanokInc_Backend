@@ -6,8 +6,8 @@
     <title>Администрирование - СТАНКИН</title>
     <link rel="stylesheet" href="lib/phosphor/regular/style.css">
     <link rel="stylesheet" href="lib/phosphor/fill/style.css">
-    <link rel="stylesheet" href="css/tailwind.css?v=7">
-    <link rel="stylesheet" href="css/app.css?v=7">
+    <link rel="stylesheet" href="css/tailwind.css?v=8">
+    <link rel="stylesheet" href="css/app.css?v=8">
     <link rel="icon" type="image/png" href="assets/favicon.png">
     <link rel="apple-touch-icon" href="assets/favicon.png">
     <style>
@@ -48,15 +48,15 @@
 <body class="admin-body font-sans relative text-text-main
              bg-[linear-gradient(135deg,#e0e7ff_0%,#f3e8ff_50%,#dbeafe_100%)]">
 
-<header class="relative z-10 glass-panel border-b border-white/50 px-6 py-3 flex justify-between items-center shrink-0">
-    <div class="flex items-center gap-4">
-        <img src="assets/logo-stankin.png" alt="СТАНКИН" class="h-[50px] w-auto object-contain">
-        <h1 class="text-xl font-semibold text-primary">Администрирование</h1>
+<header class="relative z-10 glass-panel border-b border-white/50 px-6 py-3 flex flex-wrap justify-between items-center gap-3 shrink-0">
+    <div class="flex items-center gap-4 min-w-0">
+        <img src="assets/logo-stankin.png" alt="СТАНКИН" class="h-[46px] w-auto object-contain shrink-0">
+        <h1 class="text-xl font-semibold text-primary truncate">Администрирование</h1>
     </div>
-    <div class="flex items-center gap-6 text-sm">
-        <span class="text-gray-600">Добро пожаловать, <strong id="adminDisplayName">admin</strong></span>
+    <div class="flex items-center gap-4 text-sm shrink-0">
+        <span class="text-gray-600 max-sm:hidden">Добро пожаловать, <strong id="adminDisplayName">admin</strong></span>
         <div class="flex gap-4 text-primary">
-            <a href="index.html" id="adminLogoutLink" class="hover:underline text-red-500">Выйти</a>
+            <a href="index.html" id="adminLogoutLink" class="hover:underline text-red-500 font-medium">Выйти</a>
         </div>
     </div>
 </header>
@@ -401,6 +401,6 @@
 </div>
 
 <script src="lib/xlsx.full.min.js"></script>
-<script type="module" src="js/adminPan.js?v=7"></script>
+<script type="module" src="js/adminPan.js?v=8"></script>
 </body>
 </html>

@@ -38,11 +38,12 @@ public sealed class PerformanceAndLoadTests
         var student = await _factory.LoginAsync("241801", "student123", "student");
         using var client = _factory.CreateAuthClient(student.Token);
 
-        // Прогрев пула соединений и JIT
-        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => client.GetAsync("/api/chats")));
-
         const int totalRequests = 60;
         const int maxConcurrency = 12;
+
+        // Прогрев всех соединений пула (concurrency = maxConcurrency) и JIT до начала замера
+        await Task.WhenAll(Enumerable.Range(0, maxConcurrency).Select(_ => client.GetAsync("/api/chats")));
+
         using var gate = new SemaphoreSlim(maxConcurrency);
         var latencies = new double[totalRequests];
         var swTotal = Stopwatch.StartNew();

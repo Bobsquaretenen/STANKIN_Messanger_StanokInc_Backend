@@ -1,14 +1,12 @@
-name: .NET CI
+name: .NET CI/CD
 
 on:
   push:
-    branches: [ deployment_test, main ]  # Запускать при push в эти ветки
-  pull_request:
-    branches: [ main ]
+    branches: [ deployment_test, main ]
 
 jobs:
-  build:
-    runs-on: ubuntu-latest  # Бесплатный сервер GitHub
+  build-and-deploy:
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
@@ -17,10 +15,17 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'  # Ваш проект на .NET 10
+          dotnet-version: '10.0.x'
 
       - name: Restore dependencies
-        run: dotnet restore  # Восстановление NuGet-пакетов
+        run: dotnet restore
 
       - name: Build
-        run: dotnet build --no-restore --configuration Release  # Сборка
+        run: dotnet build --no-restore --configuration Release
+
+      # Шаг деплоя: запускается только при пуше в main
+      - name: Deploy to Render
+        if: github.ref == 'refs/heads/main'
+        env:
+          deploy_url: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: curl -X POST "$deploy_url"

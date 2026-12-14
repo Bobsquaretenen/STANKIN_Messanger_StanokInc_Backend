@@ -20,7 +20,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const urlParams = new URLSearchParams(window.location.search);
     const chatId = parseInt(urlParams.get('chatId') || '0', 10);
-    const mode = urlParams.get('mode') === 'audio' ? 'audio' : 'video';
+    const mode = 'video';
     const chatTitle = urlParams.get('title');
 
     if (!chatId) {

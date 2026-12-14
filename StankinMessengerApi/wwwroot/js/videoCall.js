@@ -1,4 +1,4 @@
-import { WsClient } from './wsClient.js';
+import { WsClient, applyConnectionDot } from './wsClient.js';
 import { apiFetch } from './auth.js';
 
 const ICE_CONFIG = {
@@ -37,7 +37,7 @@ function showCallToast(message, type = 'info') {
 export class VideoCallManager {
     constructor({ chatId, mode, user }) {
         this.chatId = chatId;
-        this.mode = mode === 'audio' ? 'audio' : 'video';
+        this.mode = 'video';
         this.user = user;
 
         this.ws = new WsClient();
@@ -67,22 +67,18 @@ export class VideoCallManager {
         this.shareBtn = document.getElementById('shareScreenBtn');
         this.toggleSharePreviewBtn = document.getElementById('toggleSharePreviewBtn');
         this.endBtn = document.getElementById('endCallBtn');
-        this.endForAllBtn = document.getElementById('endForAllBtn');
 
         this.screenShareOverlay = document.getElementById('screenShareOverlay');
         this.screenShareVideo = document.getElementById('screenShareVideo');
+        this.fullscreenShareBtn = document.getElementById('fullscreenShareBtn');
         this.closeShareBannerBtn = document.getElementById('closeShareBannerBtn');
         this.wsDot = document.getElementById('wsCallDot');
         this.countLabel = document.getElementById('participantsCountLabel');
+        this.activeFullscreenEl = null;
 
         const displayName = user.fullName || user.login || 'Вы';
         if (this.localInitials) this.localInitials.textContent = getInitials(displayName);
         if (this.localDisplayName) this.localDisplayName.textContent = `${displayName} (Вы)`;
-
-        if (this.endForAllBtn && (user.role === 'teacher' || user.role === 'admin')) {
-            this.endForAllBtn.classList.remove('hidden');
-            this.endForAllBtn.classList.add('flex');
-        }
 
         this.bindEvents();
         this.bindWebSocketEvents();
@@ -91,7 +87,6 @@ export class VideoCallManager {
 
     bindEvents() {
         this.endBtn?.addEventListener('click', () => this.leaveCall(false));
-        this.endForAllBtn?.addEventListener('click', () => this.leaveCall(true));
         this.micBtn?.addEventListener('click', () => this.toggleMic());
         this.camBtn?.addEventListener('click', () => this.toggleCamera());
         this.shareBtn?.addEventListener('click', () => this.toggleScreenShare());
@@ -100,28 +95,115 @@ export class VideoCallManager {
             this.setSharePreviewVisible(!this.isSharePreviewVisible);
         });
 
+        this.fullscreenShareBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (this.screenShareOverlay) this.toggleElementFullscreen(this.screenShareOverlay);
+        });
+
+        this.screenShareVideo?.addEventListener('dblclick', () => {
+            if (this.screenShareOverlay) this.toggleElementFullscreen(this.screenShareOverlay);
+        });
+
         this.closeShareBannerBtn?.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (this.isElementFullscreen(this.screenShareOverlay)) {
+                this.exitFullscreen();
+            }
             this.setSharePreviewVisible(false);
+        });
+
+        document.addEventListener('fullscreenchange', () => this.syncFullscreenButtons());
+        document.addEventListener('webkitfullscreenchange', () => this.syncFullscreenButtons());
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && this.activeFullscreenEl) {
+                this.exitFullscreen();
+            }
         });
 
         document.getElementById('returnToChatBtn')?.addEventListener('click', () => this.redirectBack());
     }
 
+    isElementFullscreen(el) {
+        if (!el) return false;
+        const nativeFs = document.fullscreenElement || document.webkitFullscreenElement;
+        return nativeFs === el || el.classList.contains('is-fullscreen');
+    }
+
+    async toggleElementFullscreen(el) {
+        if (!el) return;
+        if (this.isElementFullscreen(el)) {
+            await this.exitFullscreen();
+            return;
+        }
+        if (this.activeFullscreenEl && this.activeFullscreenEl !== el) {
+            this.activeFullscreenEl.classList.remove('is-fullscreen');
+        }
+        this.activeFullscreenEl = el;
+        el.classList.add('is-fullscreen');
+        try {
+            if (el.requestFullscreen) await el.requestFullscreen();
+            else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        } catch {
+            // CSS-фоллбэк .is-fullscreen уже активен
+        }
+        this.syncFullscreenButtons();
+    }
+
+    async exitFullscreen() {
+        const nativeFs = document.fullscreenElement || document.webkitFullscreenElement;
+        if (nativeFs) {
+            try {
+                if (document.exitFullscreen) await document.exitFullscreen();
+                else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            } catch {}
+        }
+        if (this.activeFullscreenEl) {
+            this.activeFullscreenEl.classList.remove('is-fullscreen');
+            this.activeFullscreenEl = null;
+        }
+        document.querySelectorAll('.is-fullscreen').forEach(el => el.classList.remove('is-fullscreen'));
+        this.syncFullscreenButtons();
+    }
+
+    syncFullscreenButtons() {
+        const nativeFs = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!nativeFs && this.activeFullscreenEl && !this.activeFullscreenEl.classList.contains('is-fullscreen')) {
+            this.activeFullscreenEl = null;
+        }
+
+        if (this.fullscreenShareBtn && this.screenShareOverlay) {
+            const isFs = this.isElementFullscreen(this.screenShareOverlay);
+            this.fullscreenShareBtn.innerHTML = isFs
+                ? '<i class="ph ph-arrows-in"></i><span>Свернуть</span>'
+                : '<i class="ph ph-arrows-out"></i><span>На весь экран</span>';
+            this.fullscreenShareBtn.title = isFs ? 'Выйти из полноэкранного режима' : 'Развернуть на весь экран';
+        }
+
+        for (const entry of this.peers.values()) {
+            if (!entry.fsBtn) continue;
+            const isFs = this.isElementFullscreen(entry.tileEl);
+            entry.fsBtn.innerHTML = isFs
+                ? '<i class="ph ph-arrows-in"></i><span>Свернуть</span>'
+                : '<i class="ph ph-arrows-out"></i><span>На весь экран</span>';
+            entry.fsBtn.title = isFs ? 'Выйти из полноэкранного режима' : 'Развернуть на весь экран';
+        }
+    }
+
     bindWebSocketEvents() {
+        this.ws.on('quality', (q) => applyConnectionDot(this.wsDot, q));
+
         this.ws.on('open', () => {
-            if (this.wsDot) { this.wsDot.classList.remove('offline'); this.wsDot.classList.add('online'); }
             this.ws.send({
                 type: 'call:join',
                 chatId: this.chatId,
-                mode: this.mode,
+                mode: 'video',
                 micOn: this.isMicOn,
                 camOn: this.isCamOn
             });
         });
 
         this.ws.on('close', () => {
-            if (this.wsDot) { this.wsDot.classList.remove('online'); this.wsDot.classList.add('offline'); }
+            // Состояние индикатора обновляется через событие 'quality'
         });
 
         this.ws.on('call:error', (msg) => {
@@ -423,6 +505,21 @@ export class VideoCallManager {
         const screenIconEl = document.createElement('i');
         screenIconEl.className = 'ph ph-monitor text-blue-400 hidden';
 
+        const fsBtn = document.createElement('button');
+        fsBtn.type = 'button';
+        fsBtn.className = 'call-tile-fs-btn';
+        fsBtn.title = 'Развернуть на весь экран';
+        fsBtn.innerHTML = '<i class="ph ph-arrows-out"></i><span>На весь экран</span>';
+        fsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.toggleElementFullscreen(tileEl);
+        });
+        videoEl.addEventListener('dblclick', () => {
+            if (!videoEl.classList.contains('hidden')) {
+                this.toggleElementFullscreen(tileEl);
+            }
+        });
+
         labelEl.appendChild(nameSpan);
         labelEl.appendChild(micIconEl);
         labelEl.appendChild(screenIconEl);
@@ -430,10 +527,11 @@ export class VideoCallManager {
         tileEl.appendChild(videoEl);
         tileEl.appendChild(audioEl);
         tileEl.appendChild(placeholderEl);
+        tileEl.appendChild(fsBtn);
         tileEl.appendChild(labelEl);
         this.gridEl?.appendChild(tileEl);
 
-        return { tileEl, videoEl, audioEl, placeholderEl, micIconEl, screenIconEl };
+        return { tileEl, videoEl, audioEl, placeholderEl, micIconEl, screenIconEl, fsBtn };
     }
 
     updatePeerTileVisuals(entry) {
@@ -442,9 +540,16 @@ export class VideoCallManager {
 
         entry.videoEl.classList.toggle('hidden', !showVideo);
         entry.videoEl.classList.toggle('screen-video', !!entry.peer.screenSharing);
+        entry.tileEl.classList.toggle('is-sharing', !!entry.peer.screenSharing);
         entry.placeholderEl.classList.toggle('hidden', showVideo);
         entry.micIconEl.classList.toggle('hidden', !!entry.peer.micOn);
         entry.screenIconEl.classList.toggle('hidden', !entry.peer.screenSharing);
+        if (entry.fsBtn) {
+            entry.fsBtn.classList.toggle('available', showVideo);
+        }
+        if (!showVideo && this.isElementFullscreen(entry.tileEl)) {
+            this.exitFullscreen();
+        }
     }
 
     removePeer(connectionId) {
@@ -469,28 +574,11 @@ export class VideoCallManager {
         else this.gridEl.classList.add('call-grid-9');
     }
 
-    updateModeBadge(mode) {
-        this.mode = mode === 'audio' ? 'audio' : 'video';
-        const txt = document.getElementById('callModeText');
-        const badge = document.getElementById('callModeBadge');
-        if (txt && badge) {
-            if (this.mode === 'audio') {
-                txt.textContent = 'Голосовой вызов';
-                badge.querySelector('i').className = 'ph ph-phone-call';
-            } else {
-                txt.textContent = 'Видеозвонок';
-                badge.querySelector('i').className = 'ph ph-video-camera';
-            }
-        }
-        // Для голосового вызова полностью убираем кнопку включения камеры
+    updateModeBadge() {
+        this.mode = 'video';
         if (this.camBtn) {
-            if (this.mode === 'audio') {
-                this.camBtn.classList.add('hidden');
-                this.camBtn.style.display = 'none';
-            } else {
-                this.camBtn.classList.remove('hidden');
-                this.camBtn.style.display = '';
-            }
+            this.camBtn.classList.remove('hidden');
+            this.camBtn.style.display = '';
         }
     }
 
@@ -577,6 +665,9 @@ export class VideoCallManager {
     }
 
     async stopScreenShare() {
+        if (this.isElementFullscreen(this.screenShareOverlay)) {
+            await this.exitFullscreen();
+        }
         if (this.screenStream) {
             this.screenStream.getTracks().forEach(t => t.stop());
             this.screenStream = null;

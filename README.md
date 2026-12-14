@@ -298,6 +298,8 @@ dotnet run --project StankinMessengerApi --launch-profile http
 
 - [GITHUB_AND_CICD_GUIDE.md](./GITHUB_AND_CICD_GUIDE.md) — выгрузка готового проекта в ветку `main` на GitHub и командный процесс CI/CD.
 - [DEPLOY_RENDER_GUIDE.md](./DEPLOY_RENDER_GUIDE.md) — пошаговый бесплатный деплой на **Render.com**, настройка PostgreSQL, автозаполнение БД и учётные данные для входа.
+- [tests/README.md](./tests/README.md) — подробная инструкция по повторному запуску всех 5 категорий автотестов.
+- [tests/TEST_REPORT.md](./tests/TEST_REPORT.md) — итоговый отчёт о тестировании (38/38 пройдено, метрики производительности и исправленные дефекты).
 - [README_RIDER.md](./README_RIDER.md) — подробная инструкция по работе с проектом в **JetBrains Rider**.
 - [README_DB.md](./README_DB.md) — подробное описание 3-схемной базы данных (`identity`, `chat`, `storage`) и [ER-диаграмма](./ERD-diagram.jpg).
 

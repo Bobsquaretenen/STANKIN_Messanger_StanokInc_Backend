@@ -1,5 +1,5 @@
 import { apiFetch as rawApiFetch, authUrl, clearSession } from './auth.js';
-import { WsClient } from './wsClient.js';
+import { WsClient, applyConnectionDot } from './wsClient.js';
 
 // ========== УТИЛИТЫ ==========
 export const $ = s => document.querySelector(s);
@@ -33,6 +33,40 @@ export function getInitials(name) {
     const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
     if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
     return (parts[0] || '?').slice(0, 2).toUpperCase();
+}
+
+export function formatDuration(sec) {
+    if (typeof sec !== 'number' || Number.isNaN(sec) || sec < 0) return '';
+    const s = Math.round(sec);
+    const m = Math.floor(s / 60);
+    const r = String(s % 60).padStart(2, '0');
+    return `${m}:${r}`;
+}
+
+export async function downloadAttachment(fileUrl, fileName) {
+    if (!fileUrl) return;
+    try {
+        const sep = fileUrl.includes('?') ? '&' : '?';
+        const res = await apiFetch(`${fileUrl}${sep}download=1`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            showToast(err.error || 'Не удалось скачать файл (файл недоступен)', 'error');
+            return;
+        }
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objectUrl;
+        a.download = fileName || 'file';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
+    } catch (err) {
+        if (err?.message !== 'Unauthorized') {
+            showToast('Ошибка при скачивании файла', 'error');
+        }
+    }
 }
 
 export const QUICK_EMOJIS = ['👍', '❤️', '✅', '👀', '🔥', '❓', '👏', '😂'];
@@ -118,9 +152,8 @@ function updateActiveChatHeader(chat) {
     const banner = $('#activeCallBanner');
     if (banner) {
         if (chat.hasActiveCall) {
-            const label = chat.activeCallMode === 'audio' ? 'Идёт голосовой вызов' : 'Идёт видеозвонок';
             const textEl = $('#activeCallBannerText');
-            if (textEl) textEl.textContent = label;
+            if (textEl) textEl.textContent = 'Идёт видеозвонок';
             banner.classList.remove('hidden');
             banner.classList.add('flex');
         } else {
@@ -181,7 +214,7 @@ export function renderChatList(filter, messageMatches = null) {
             if (c.hasActiveCall) {
                 const dot = document.createElement('span');
                 dot.className = 'chat-call-dot';
-                dot.title = c.activeCallMode === 'audio' ? 'Идёт голосовой звонок' : 'Идёт видеозвонок';
+                dot.title = 'Идёт видеозвонок';
                 metaWrap.appendChild(dot);
             }
             if (c.unreadCount > 0 && c.idChat !== activeChatId) {
@@ -409,7 +442,7 @@ export async function loadMessages(chatId, opts = {}) {
             reactionsHost.appendChild(bar);
         }
 
-        // Кнопка быстрой реакции при наведении
+        // Кнопка быстрой реакции при наведении (открывает меню ТОЛЬКО с реакциями)
         const reactBtn = document.createElement('button');
         reactBtn.type = 'button';
         reactBtn.className = 'quick-react-btn';
@@ -417,7 +450,7 @@ export async function loadMessages(chatId, opts = {}) {
         reactBtn.innerHTML = '<i class="ph ph-smiley"></i>';
         reactBtn.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            openContextMenuAt(ev.clientX, ev.clientY, msgWrap);
+            openReactionsPopover(ev.clientX, ev.clientY, m.idMessage);
         });
         msgWrap.appendChild(reactBtn);
 
@@ -447,17 +480,13 @@ function renderMessageContent(bubble, m, isOwn) {
     const downloadUrl = m.fileUrl ? authUrl(`${m.fileUrl}?download=1`) : '';
 
     if (type === 'call' || m.info === '[CALL]' || m.info === '[AUDIO_CALL]') {
-        const isAudio = m.info === '[AUDIO_CALL]';
-        const icon = isAudio ? 'ph-phone-call' : 'ph-video-camera';
-        const label = isAudio ? 'Присоединиться к голосовому звонку' : 'Присоединиться к видеозвонку';
-
         bubble.classList.remove('bg-msg-own', 'bg-white', 'text-text-main', 'text-white');
         bubble.classList.add('bg-primary/20', 'text-primary');
 
         const callDiv = document.createElement('div');
         callDiv.className = 'flex items-center gap-2 cursor-pointer hover:opacity-80 py-1';
-        callDiv.innerHTML = `<i class="ph-fill ${icon} text-xl"></i><span class="font-medium">${label}</span>`;
-        callDiv.addEventListener('click', () => joinCallFromChat(m.idChat, isAudio ? 'audio' : 'video'));
+        callDiv.innerHTML = '<i class="ph-fill ph-video-camera text-xl"></i><span class="font-medium">Присоединиться к видеозвонку</span>';
+        callDiv.addEventListener('click', () => joinCallFromChat(m.idChat, 'video'));
         bubble.appendChild(callDiv);
         return;
     }
@@ -468,7 +497,7 @@ function renderMessageContent(bubble, m, isOwn) {
         img.alt = m.fileName || 'Изображение';
         img.className = 'msg-media-img';
         img.loading = 'lazy';
-        img.addEventListener('click', () => openLightbox(mediaUrl, m.fileName || 'Изображение', downloadUrl));
+        img.addEventListener('click', () => openLightbox(mediaUrl, m.fileName || 'Изображение', m.fileUrl));
         bubble.appendChild(img);
 
         if (m.info) {
@@ -490,8 +519,19 @@ function renderMessageContent(bubble, m, isOwn) {
 
         const row = document.createElement('div');
         row.className = 'flex items-center justify-between gap-2 mt-1.5 text-xs opacity-90';
-        row.innerHTML = `<span class="truncate">${escapeHtml(m.fileName || 'Видео')} (${formatFileSize(m.fileSize)})</span>` +
-            `<a href="${downloadUrl}" download="${escapeHtml(m.fileName || 'video')}" class="underline shrink-0">Скачать</a>`;
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'truncate';
+        nameSpan.textContent = `${m.fileName || 'Видео'} (${formatFileSize(m.fileSize)})`;
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'underline shrink-0 bg-transparent border-none text-inherit cursor-pointer p-0';
+        dlBtn.textContent = 'Скачать';
+        dlBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            downloadAttachment(m.fileUrl, m.fileName || 'video.mp4');
+        });
+        row.appendChild(nameSpan);
+        row.appendChild(dlBtn);
         bubble.appendChild(row);
 
         if (m.info) {
@@ -514,13 +554,35 @@ function renderMessageContent(bubble, m, isOwn) {
         audio.controls = true;
         audio.preload = 'metadata';
 
+        // Резервная загрузка через авторизованный Blob, если браузеру не удалось проиграть поток напрямую
+        let retriedViaBlob = false;
+        audio.addEventListener('error', async () => {
+            if (retriedViaBlob || !m.fileUrl) return;
+            retriedViaBlob = true;
+            try {
+                const res = await rawApiFetch(m.fileUrl);
+                if (!res.ok) return;
+                const blob = await res.blob();
+                const objUrl = URL.createObjectURL(blob);
+                audio.src = objUrl;
+                audio.load();
+            } catch {}
+        });
+
         wrap.appendChild(icon);
         wrap.appendChild(audio);
+
+        if (typeof m.durationSec === 'number' && m.durationSec > 0) {
+            const durSpan = document.createElement('span');
+            durSpan.className = 'msg-voice-dur';
+            durSpan.textContent = formatDuration(m.durationSec);
+            wrap.appendChild(durSpan);
+        }
         bubble.appendChild(wrap);
         return;
     }
 
-    if (type === 'file' && downloadUrl) {
+    if (type === 'file' && m.fileUrl) {
         const card = document.createElement('a');
         card.href = downloadUrl;
         card.download = m.fileName || 'file';
@@ -532,6 +594,11 @@ function renderMessageContent(bubble, m, isOwn) {
                 <div class="text-xs opacity-75">${formatFileSize(m.fileSize)} • Скачать</div>
             </div>
         `;
+        card.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            downloadAttachment(m.fileUrl, m.fileName || 'file');
+        });
         bubble.appendChild(card);
 
         if (m.info) {
@@ -811,9 +878,14 @@ export async function sendMessage() {
 }
 
 // ========== ЗАГРУЗКА ФАЙЛОВ, ФОТО, ВИДЕО (ДО 50 МБ) ==========
-export async function uploadAttachment(file, kind = 'file') {
+export async function uploadAttachment(file, kind = 'file', extra = {}) {
     const { activeChatId } = chatState;
     if (!activeChatId || !file) return;
+
+    if (file.size === 0) {
+        showToast('Файл пустой и не может быть отправлен', 'error');
+        return;
+    }
 
     if (file.size > MAX_UPLOAD_BYTES) {
         showToast('Максимальный размер файла — 50 МБ', 'error');
@@ -827,6 +899,9 @@ export async function uploadAttachment(file, kind = 'file') {
     fd.append('file', file, file.name || `upload_${Date.now()}`);
     fd.append('kind', kind);
     if (caption) fd.append('caption', caption);
+    if (typeof extra.durationSec === 'number' && extra.durationSec >= 0) {
+        fd.append('durationSec', String(Math.round(extra.durationSec)));
+    }
 
     showToast(kind === 'voice' ? 'Отправка голосового сообщения...' : `Загрузка «${file.name}»...`, 'info');
 
@@ -869,6 +944,7 @@ let audioChunks = [];
 let voiceStream = null;
 let voiceTimer = null;
 let voiceSeconds = 0;
+let voiceStartedAt = 0;
 let voiceCancelled = false;
 
 async function startVoiceRecording() {
@@ -879,7 +955,7 @@ async function startVoiceRecording() {
     }
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-        showToast('Запись голоса не поддерживается в этом браузере', 'error');
+        showToast('Запись голоса не поддерживается в этом браузере (требуется HTTPS или localhost)', 'error');
         return;
     }
 
@@ -890,12 +966,20 @@ async function startVoiceRecording() {
         return;
     }
 
-    const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
-    const mimeType = mimeCandidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+    const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4'];
+    const supportedMime = mimeCandidates.find(m => {
+        try { return MediaRecorder.isTypeSupported(m); } catch { return false; }
+    }) || '';
 
     audioChunks = [];
     voiceCancelled = false;
-    mediaRecorder = mimeType ? new MediaRecorder(voiceStream, { mimeType }) : new MediaRecorder(voiceStream);
+    try {
+        mediaRecorder = supportedMime
+            ? new MediaRecorder(voiceStream, { mimeType: supportedMime })
+            : new MediaRecorder(voiceStream);
+    } catch {
+        mediaRecorder = new MediaRecorder(voiceStream);
+    }
 
     mediaRecorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) audioChunks.push(e.data);
@@ -904,21 +988,32 @@ async function startVoiceRecording() {
     mediaRecorder.onstop = async () => {
         clearInterval(voiceTimer);
         hideVoiceBar();
+        const elapsedSec = Math.max(1, Math.round((Date.now() - voiceStartedAt) / 1000));
         if (voiceStream) {
             voiceStream.getTracks().forEach(t => t.stop());
             voiceStream = null;
         }
-        if (voiceCancelled || !audioChunks.length) return;
+        if (voiceCancelled) return;
+        if (!audioChunks.length) {
+            showToast('Запись слишком короткая — попробуйте записать ещё раз', 'info');
+            return;
+        }
 
-        const finalType = mediaRecorder.mimeType || 'audio/webm';
-        const ext = finalType.includes('ogg') ? 'ogg' : finalType.includes('mp4') ? 'm4a' : 'webm';
-        const blob = new Blob(audioChunks, { type: finalType });
-        const file = new File([blob], `voice_${Date.now()}.${ext}`, { type: finalType });
-        await uploadAttachment(file, 'voice');
+        const rawType = mediaRecorder.mimeType || supportedMime || 'audio/webm';
+        const cleanType = rawType.split(';')[0].trim().toLowerCase() || 'audio/webm';
+        const ext = cleanType.includes('ogg') ? 'ogg' : cleanType.includes('mp4') ? 'm4a' : 'webm';
+        const blob = new Blob(audioChunks, { type: cleanType });
+        if (blob.size === 0) {
+            showToast('Не удалось записать аудио с микрофона', 'error');
+            return;
+        }
+        const file = new File([blob], `voice_${Date.now()}.${ext}`, { type: cleanType });
+        await uploadAttachment(file, 'voice', { durationSec: elapsedSec });
     };
 
-    mediaRecorder.start(250);
+    voiceStartedAt = Date.now();
     voiceSeconds = 0;
+    mediaRecorder.start(250);
     showVoiceBar();
     updateVoiceTimer();
     voiceTimer = setInterval(() => {
@@ -931,6 +1026,11 @@ async function startVoiceRecording() {
 function stopVoiceRecording(cancel = false) {
     voiceCancelled = cancel;
     if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        try {
+            if (!cancel && mediaRecorder.state === 'recording' && typeof mediaRecorder.requestData === 'function') {
+                mediaRecorder.requestData();
+            }
+        } catch {}
         mediaRecorder.stop();
     } else {
         clearInterval(voiceTimer);
@@ -963,25 +1063,35 @@ function updateVoiceTimer() {
 }
 
 // ========== ЛАЙТБОКС ДЛЯ ИЗОБРАЖЕНИЙ ==========
-function openLightbox(src, title, downloadUrl) {
+let lightboxCurrentFile = { url: '', title: 'image' };
+
+function openLightbox(src, title, rawFileUrl) {
+    lightboxCurrentFile = { url: rawFileUrl || src, title: title || 'image' };
+
     let overlay = document.getElementById('imageLightbox');
     if (!overlay) {
         overlay = document.createElement('div');
         overlay.id = 'imageLightbox';
         overlay.className = 'lightbox-overlay';
         overlay.innerHTML = `
-            <div class="absolute top-5 right-6 flex items-center gap-3">
-                <a id="lightboxDownload" class="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-medium no-underline flex items-center gap-2">
-                    <i class="ph ph-download-simple text-lg"></i> Скачать
-                </a>
-                <button id="lightboxClose" class="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white text-xl flex items-center justify-center">
+            <div class="lightbox-toolbar">
+                <button id="lightboxDownload" type="button" class="lightbox-btn" title="Скачать изображение">
+                    <i class="ph ph-download-simple text-lg"></i>
+                    <span>Скачать</span>
+                </button>
+                <button id="lightboxClose" type="button" class="lightbox-btn lightbox-close-btn" title="Закрыть (Esc)">
                     <i class="ph ph-x"></i>
                 </button>
             </div>
             <img id="lightboxImg" src="" alt="">
-            <div id="lightboxCaption" class="text-white/80 text-sm mt-3"></div>
+            <div id="lightboxCaption" class="lightbox-caption"></div>
         `;
         overlay.addEventListener('click', (e) => {
+            if (e.target.closest('#lightboxDownload')) {
+                e.stopPropagation();
+                downloadAttachment(lightboxCurrentFile.url, lightboxCurrentFile.title);
+                return;
+            }
             if (e.target === overlay || e.target.closest('#lightboxClose')) {
                 overlay.classList.remove('visible');
             }
@@ -990,17 +1100,67 @@ function openLightbox(src, title, downloadUrl) {
     }
     overlay.querySelector('#lightboxImg').src = src;
     overlay.querySelector('#lightboxCaption').textContent = title || '';
-    const dl = overlay.querySelector('#lightboxDownload');
-    dl.href = downloadUrl || src;
-    dl.download = title || 'image';
     overlay.classList.add('visible');
 }
 
-// ========== КОНТЕКСТНОЕ МЕНЮ СООБЩЕНИЙ ==========
+// ========== ОТДЕЛЬНОЕ МЕНЮ РЕАКЦИЙ (ТОЛЬКО РЕАКЦИИ) ==========
+let activeReactionMessageId = null;
+
+function closeReactionsPopover() {
+    const pop = document.getElementById('reactionsPopover');
+    if (pop) pop.classList.add('hidden');
+    activeReactionMessageId = null;
+}
+
+function openReactionsPopover(clientX, clientY, messageId) {
+    if (!messageId || !chatState.user) return;
+    $('#messageContextMenu')?.classList.add('hidden');
+    activeReactionMessageId = messageId;
+
+    let pop = document.getElementById('reactionsPopover');
+    if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'reactionsPopover';
+        pop.className = 'reactions-popover hidden';
+        QUICK_EMOJIS.forEach(em => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'ctx-react-emoji';
+            b.textContent = em;
+            b.title = `Реакция ${em}`;
+            b.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const targetId = activeReactionMessageId;
+                closeReactionsPopover();
+                if (targetId) toggleReaction(targetId, em);
+            });
+            pop.appendChild(b);
+        });
+        document.body.appendChild(pop);
+    }
+
+    pop.classList.remove('hidden');
+    const popW = pop.offsetWidth || 270;
+    const popH = pop.offsetHeight || 44;
+    let x = clientX - popW / 2;
+    let y = clientY - popH - 8;
+    if (x < 8) x = 8;
+    if (x + popW > window.innerWidth - 8) x = window.innerWidth - popW - 8;
+    if (y < 8) y = clientY + 12;
+    pop.style.left = `${x}px`;
+    pop.style.top = `${y}px`;
+}
+
+// ========== КОНТЕКСТНОЕ МЕНЮ СООБЩЕНИЙ (ТОЛЬКО ДЕЙСТВИЯ, БЕЗ РЕАКЦИЙ) ==========
 function openContextMenuAt(clientX, clientY, msgItem) {
+    closeReactionsPopover();
     if (!msgItem || !chatState.user) return;
+
+    const msgId = parseInt(msgItem.dataset.id, 10);
+    if (!msgId) return;
+
     activeContextMsg = {
-        id: parseInt(msgItem.dataset.id, 10),
+        id: msgId,
         userId: parseInt(msgItem.dataset.userid, 10),
         text: msgItem.dataset.text || '',
         type: msgItem.dataset.type || 'text'
@@ -1015,34 +1175,24 @@ function openContextMenuAt(clientX, clientY, msgItem) {
     const menu = $('#messageContextMenu');
     if (!menu) return;
 
-    // Реакции в шапке контекстного меню
-    let rxRow = menu.querySelector('.ctx-reactions');
-    if (!rxRow) {
-        rxRow = document.createElement('div');
-        rxRow.className = 'ctx-reactions';
-        QUICK_EMOJIS.forEach(em => {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'ctx-react-emoji';
-            b.textContent = em;
-            b.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                menu.classList.add('hidden');
-                if (activeContextMsg) toggleReaction(activeContextMsg.id, em);
-            });
-            rxRow.appendChild(b);
-        });
-        menu.prepend(rxRow);
+    const canEdit = isOwn && activeContextMsg.type !== 'call';
+    const canRead = isOwn || isStaff;
+    const canDelete = isOwn || isStaff;
+
+    // Если для этого сообщения у пользователя нет доступных действий — ничего не показываем
+    if (!canEdit && !canRead && !canDelete) {
+        menu.classList.add('hidden');
+        return;
     }
 
-    if (editBtn) editBtn.classList.toggle('hidden', !isOwn || activeContextMsg.type === 'call');
-    if (readBtn) readBtn.classList.toggle('hidden', !(isOwn || isStaff));
-    if (delBtn) delBtn.classList.toggle('hidden', !(isOwn || isStaff));
+    if (editBtn) editBtn.classList.toggle('hidden', !canEdit);
+    if (readBtn) readBtn.classList.toggle('hidden', !canRead);
+    if (delBtn) delBtn.classList.toggle('hidden', !canDelete);
 
     menu.classList.remove('hidden');
 
-    const menuWidth = 240;
-    const menuHeight = 190;
+    const menuWidth = menu.offsetWidth || 220;
+    const menuHeight = menu.offsetHeight || 140;
     let x = clientX;
     let y = clientY;
     if (x + menuWidth > window.innerWidth) x = Math.max(8, window.innerWidth - menuWidth - 8);
@@ -1206,6 +1356,18 @@ export function setupSharedChatHandlers() {
         if (ctx && !ctx.classList.contains('hidden') && !ctx.contains(e.target)) {
             ctx.classList.add('hidden');
         }
+        const pop = document.getElementById('reactionsPopover');
+        if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target) && !e.target.closest('.quick-react-btn')) {
+            closeReactionsPopover();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            $('#messageContextMenu')?.classList.add('hidden');
+            closeReactionsPopover();
+            document.getElementById('imageLightbox')?.classList.remove('visible');
+        }
     });
 
     $('#ctxEditBtn')?.addEventListener('click', () => {
@@ -1306,12 +1468,8 @@ export async function initSharedChat(user) {
     setupSharedChatHandlers();
 
     const dot = $('#wsStatusDot');
-    wsClient.on('open', () => {
-        if (dot) { dot.classList.remove('offline'); dot.classList.add('online'); dot.title = 'Подключено в реальном времени (WebSocket)'; }
-    });
-    wsClient.on('close', () => {
-        if (dot) { dot.classList.remove('online'); dot.classList.add('offline'); dot.title = 'Переподключение...'; }
-    });
+    wsClient.on('quality', (q) => applyConnectionDot(dot, q));
+    applyConnectionDot(dot, { state: navigator.onLine ? 'poor' : 'offline' });
 
     wsClient.on('chat:updated', async (ev) => {
         if (ev.chatId === chatState.activeChatId) {

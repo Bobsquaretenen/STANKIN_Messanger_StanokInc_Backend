@@ -339,24 +339,11 @@ public static class ChatEndpoints
                 if (access == null) return Results.NotFound(new { error = "Чат не найден." });
                 if (!access.CanModerate) return Results.Forbid();
 
-                var mode = string.Equals(dto?.Mode, "audio", StringComparison.OrdinalIgnoreCase) ? "audio" : "video";
+                var mode = "video";
                 var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.IdUser == userId);
                 var initiatorName = user?.DisplayName ?? principal.GetDisplayName();
 
                 var room = hub.StartOrGetCall(chatId, mode, userId, initiatorName, out var created);
-
-                if (created)
-                {
-                    db.Messages.Add(new Message
-                    {
-                        IdChat = chatId,
-                        IdUser = userId,
-                        Info = mode == "audio" ? "[AUDIO_CALL]" : "[CALL]",
-                        DispatchTime = DateTime.UtcNow
-                    });
-                    await db.SaveChangesAsync();
-                    await notifier.ChatUpdatedAsync(chatId, "call_started");
-                }
 
                 await hub.BroadcastCallStatusAsync(chatId, room);
 
@@ -499,6 +486,7 @@ public static class ChatEndpoints
     private static async Task<List<object>> LoadUserChatsAsync(int userId, AppDbContext db, RealtimeHub hub)
     {
         var chatIds = await db.ChatMembers
+            .AsNoTracking()
             .Where(cm => cm.IdUser == userId)
             .Select(cm => cm.IdChat)
             .ToListAsync();
@@ -506,6 +494,7 @@ public static class ChatEndpoints
         if (chatIds.Count == 0) return new List<object>();
 
         var chats = await db.GroupChats
+            .AsNoTracking()
             .Where(c => chatIds.Contains(c.IdChat))
             .Select(c => new
             {

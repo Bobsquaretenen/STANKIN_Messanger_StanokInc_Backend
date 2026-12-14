@@ -48,6 +48,7 @@ public static class MessageEndpoints
                         FileName = f != null ? f.FileName : null,
                         FileSize = f != null ? (long?)f.FileSize : null,
                         MimeType = f != null ? f.MimeType : null,
+                        DurationSec = f != null ? f.DurationSec : null,
                         HasFile = f != null,
                         AuthorName = db.Users.Where(u => u.IdUser == m.IdUser)
                             .Select(u => u.FullName ?? u.Login).FirstOrDefault(),
@@ -113,6 +114,7 @@ public static class MessageEndpoints
                         fileName = m.FileName,
                         fileSize = m.FileSize,
                         mimeType = m.MimeType,
+                        durationSec = m.DurationSec,
                         fileUrl = m.HasFile ? $"/api/files/{m.IdMessage}" : null,
                         authorName = m.AuthorName ?? "Пользователь",
                         authorRole = m.AuthorRole ?? Roles.Student,
@@ -232,6 +234,7 @@ public static class MessageEndpoints
                     fileName = storedFileEntity.FileName,
                     fileSize = storedFileEntity.FileSize,
                     mimeType = storedFileEntity.MimeType,
+                    durationSec = storedFileEntity.DurationSec,
                     fileUrl = $"/api/files/{msg.IdMessage}"
                 });
             })
@@ -241,7 +244,7 @@ public static class MessageEndpoints
 
         // Скачивание / потоковое воспроизведение вложения из storage.files по id_message
         app.MapGet("/api/files/{messageId:int}",
-            async (int messageId, bool? download, HttpContext ctx, ClaimsPrincipal principal,
+            async (int messageId, string? download, HttpContext ctx, ClaimsPrincipal principal,
                    AppDbContext db, FileStorageService storage) =>
             {
                 var record = await (
@@ -269,9 +272,11 @@ public static class MessageEndpoints
                 if (fullPath == null) return Results.NotFound(new { error = "Файл отсутствует на диске." });
 
                 ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
-                var mime = string.IsNullOrWhiteSpace(record.MimeType) ? "application/octet-stream" : record.MimeType;
+                var mime = FileStorageService.NormalizeMimeType(record.MimeType, Path.GetExtension(record.FileName ?? string.Empty));
 
-                var forceDownload = download == true ||
+                var wantsDownload = string.Equals(download, "1", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(download, "true", StringComparison.OrdinalIgnoreCase);
+                var forceDownload = wantsDownload ||
                                     record.AttachmentType == MessageTypes.File ||
                                     mime.Equals("image/svg+xml", StringComparison.OrdinalIgnoreCase);
 

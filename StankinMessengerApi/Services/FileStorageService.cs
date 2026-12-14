@@ -62,9 +62,10 @@ public class FileStorageService
         if (BlockedExts.Contains(ext))
             return (null, $"Загрузка исполняемых файлов ({ext}) запрещена в целях безопасности.");
 
-        var mime = string.IsNullOrWhiteSpace(formFile.ContentType)
+        var rawMime = string.IsNullOrWhiteSpace(formFile.ContentType)
             ? GuessMimeType(ext)
             : formFile.ContentType;
+        var mime = NormalizeMimeType(rawMime, ext);
 
         var msgType = ResolveMessageType(requestedKind, ext, mime);
 
@@ -166,6 +167,20 @@ public class FileStorageService
         if (string.IsNullOrWhiteSpace(ext) || ext.Length > 12) return "";
         var cleaned = new string(ext.Where(c => c == '.' || char.IsLetterOrDigit(c)).ToArray());
         return cleaned.StartsWith('.') ? cleaned.ToLowerInvariant() : "";
+    }
+
+    /// <summary>Убирает параметры типа `;codecs=opus`, чтобы `Results.File` и Range-запросы работали стабильно во всех браузерах.</summary>
+    public static string NormalizeMimeType(string? mime, string? ext = null)
+    {
+        if (string.IsNullOrWhiteSpace(mime))
+            return string.IsNullOrEmpty(ext) ? "application/octet-stream" : GuessMimeType(ext);
+
+        var semi = mime.IndexOf(';');
+        var baseMime = (semi >= 0 ? mime[..semi] : mime).Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(baseMime) || !baseMime.Contains('/'))
+            return string.IsNullOrEmpty(ext) ? "application/octet-stream" : GuessMimeType(ext);
+
+        return baseMime;
     }
 
     private static string GuessMimeType(string ext) => ext.ToLowerInvariant() switch

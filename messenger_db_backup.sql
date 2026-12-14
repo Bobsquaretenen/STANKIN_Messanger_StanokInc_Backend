@@ -579,6 +579,49 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES 
 --
 -- PostgreSQL database dump complete
 --
+-- =====================================================================
+-- CUSTOM: полный доступ stankin ко всей БД + админ admin/admin
+-- =====================================================================
+
+-- 1) Расширяем права stankin на ВСЕ объекты БД
+--    (в исходном дампе stankin не имел доступа к message_attachments,
+--     message_reads, files, story и их последовательностям)
+GRANT USAGE ON SCHEMA chat, identity, storage TO stankin;
+
+GRANT ALL PRIVILEGES ON ALL TABLES    IN SCHEMA chat, identity, storage TO stankin;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA chat, identity, storage TO stankin;
+GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA chat, identity, storage TO stankin;
+
+-- Права на объекты, которые будут созданы в этих схемах в будущем
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA chat
+    GRANT ALL ON TABLES    TO stankin;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA chat
+    GRANT ALL ON SEQUENCES TO stankin;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA identity
+    GRANT ALL ON TABLES    TO stankin;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA identity
+    GRANT ALL ON SEQUENCES TO stankin;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA storage
+    GRANT ALL ON TABLES    TO stankin;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA storage
+    GRANT ALL ON SEQUENCES TO stankin;
+
+-- 2) Создаём админа: login = admin, password = admin
+--    Хэш пароля генерируется через pgcrypto (bcrypt, cost=12).
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+INSERT INTO identity.users (login, password_hash, full_name, study_group, role)
+VALUES (
+    'admin',
+    crypt('admin', gen_salt('bf', 12)),   -- bcrypt-хэш пароля 'admin'
+    'Администратор',                      -- проходит CHECK users_name_format
+    NULL,                                 -- study_group допускает NULL
+    'admin'                               -- проходит CHECK users_role_check
+)
+ON CONFLICT (login) DO UPDATE
+    SET password_hash = EXCLUDED.password_hash,
+        role          = EXCLUDED.role;
+
 
 \unrestrict DScf4vCZAbXzb7E8N9lSz7Dfde4ChOdbBYHTJvIxUUG7DChLbWfGuPr5xZwIqSt
 

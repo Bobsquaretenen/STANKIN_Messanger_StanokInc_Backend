@@ -3,8 +3,34 @@ using StankinMessengerApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
+using System.Web;
+
+static string ToNpgsql(string raw)
+{
+    if (!raw.StartsWith("postgres://") && !raw.StartsWith("postgresql://"))
+        return raw; // уже формат Host=...;Port=...
+
+    var uri = new Uri(raw);
+    var userInfo = uri.UserInfo.Split(':', 2);
+    var query = HttpUtility.ParseQueryString(uri.Query);
+    var sslMode = query["sslmode"] ?? "Require";
+
+    return $"Host={uri.Host};Port={uri.Port};" +
+           $"Database={uri.AbsolutePath.TrimStart('/')};" +
+           $"Username={Uri.UnescapeDataString(userInfo[0])};" +
+           $"Password={Uri.UnescapeDataString(userInfo[1])};" +
+           $"SSL Mode={sslMode};Trust Server Certificate=true";
+}
+
+var rawConn =
+    Environment.GetEnvironmentVariable("DATABASE_URL")
+    ?? builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("DATABASE_URL / ConnectionStrings:DefaultConnection не заданы");
+
+var connString = ToNpgsql(rawConn);
+
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseNpgsql(connString));
 
 var app = builder.Build();
 

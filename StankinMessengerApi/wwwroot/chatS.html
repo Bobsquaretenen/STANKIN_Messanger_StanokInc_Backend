@@ -25,6 +25,18 @@
         .offline-banner.visible { display: block; }
         .modal-overlay { background: rgba(15, 23, 42, 0.5); backdrop-filter: blur(2px); display: none; }
         .modal-overlay.visible { display: flex; }
+        .ws-dot.ws-green {
+            background-color: #22c55e !important;
+            box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.25) !important;
+        }
+        .ws-dot.ws-yellow {
+            background-color: #eab308 !important;
+            box-shadow: 0 0 0 4px rgba(234, 179, 8, 0.28) !important;
+        }
+        .ws-dot.ws-red {
+            background-color: #ef4444 !important;
+            box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.25) !important;
+        }
     </style>
 </head>
 <body class="font-sans h-screen flex items-center justify-center text-text-main bg-body">
@@ -64,9 +76,9 @@
                 <div id="chatList" class="flex-1 min-h-0 overflow-y-auto pb-[10px]"></div>
             </div>
 
-            <div class="h-[80px] bg-bg-sidebar shrink-0 border-t border-[#eaebec] px-4 flex items-center gap-3">
+            <div class="h-[80px] bg-bg-sidebar shrink-0 border-t border-[#eaebec] px-4 flex items-center justify-center gap-3">
                 <div class="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-sm shrink-0" id="userAvatarInitials">С</div>
-                <div class="min-w-0 flex-1">
+                <div class="min-w-0">
                     <div id="currentUserName" class="text-sm font-semibold text-text-main truncate">Студент</div>
                     <div id="currentUserMeta" class="text-xs text-text-muted truncate">Студент</div>
                 </div>

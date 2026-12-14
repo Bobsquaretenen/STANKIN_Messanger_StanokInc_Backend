@@ -11,10 +11,13 @@ static string ToNpgsql(string raw)
 
     var uri = new Uri(raw);
     var userInfo = uri.UserInfo.Split(':', 2);
-    var query = HttpUtility.ParseQueryString(uri.Query);
+    var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
     var sslMode = query["sslmode"] ?? "Require";
 
-    return $"Host={uri.Host};Port={uri.Port};" +
+    // Если порт не указан в URL — берём стандартный 5432
+    var port = uri.Port > 0 ? uri.Port : 5432;
+
+    return $"Host={uri.Host};Port={port};" +
            $"Database={uri.AbsolutePath.TrimStart('/')};" +
            $"Username={Uri.UnescapeDataString(userInfo[0])};" +
            $"Password={Uri.UnescapeDataString(userInfo[1])};" +

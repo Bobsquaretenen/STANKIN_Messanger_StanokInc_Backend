@@ -11,9 +11,16 @@
     <link rel="icon" type="image/png" href="assets/favicon.png">
     <link rel="apple-touch-icon" href="assets/favicon.png">
     <style>
+        html, body {
+            width: 100%;
+            max-width: 100%;
+            overflow-x: hidden;
+            overscroll-behavior-x: none;
+            touch-action: pan-y;
+        }
         body::before {
             content: '';
-            position: absolute;
+            position: fixed;
             width: 600px;
             height: 600px;
             background: radial-gradient(circle, rgba(255, 255, 255, 0.6) 0%, transparent 70%);
@@ -21,6 +28,39 @@
             right: -100px;
             border-radius: 50%;
             pointer-events: none;
+        }
+        .login-back-btn {
+            position: fixed;
+            right: 28px;
+            bottom: 28px;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 26px;
+            line-height: 1;
+            z-index: 2147483647;
+            background-color: #4a5a90;
+            color: #ffffff;
+            text-decoration: none;
+            box-shadow: 0 8px 20px rgba(74, 90, 144, 0.35);
+            transition: background-color .2s ease, transform .2s ease;
+        }
+        .login-back-btn:hover {
+            background-color: #3b4a78;
+            transform: translateY(-2px);
+        }
+        @media (max-width: 767px) {
+            .login-back-btn {
+                top: 16px;
+                right: 16px;
+                bottom: auto;
+                width: 46px;
+                height: 46px;
+                font-size: 22px;
+            }
         }
     </style>
 </head>
@@ -75,14 +115,8 @@
 </div>
 
 <a href="index.html" title="Вернуться назад"
-   class="fixed bottom-10 right-10 w-14 h-14 rounded-full
-              bg-primary text-white
-              flex items-center justify-center text-[26px]
-              shadow-back no-underline z-[100]
-              transition-[background,transform,box-shadow] duration-200
-              hover:bg-primary-hover hover:-translate-y-0.5 hover:shadow-back-hover
-              active:translate-y-0
-              max-sm:bottom-[25px] max-sm:right-[25px] max-sm:w-12 max-sm:h-12 max-sm:text-[22px]">
+   class="login-back-btn"
+   style="position:fixed;display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:50%;background-color:#4a5a90;color:#fff;text-decoration:none;z-index:2147483647;font-size:26px;box-shadow:0 8px 20px rgba(74,90,144,.35);">
     <i class="ph ph-arrow-left"></i>
 </a>
 

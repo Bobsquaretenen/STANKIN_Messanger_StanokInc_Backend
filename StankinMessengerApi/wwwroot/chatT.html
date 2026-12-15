@@ -58,6 +58,167 @@
             background-color: #ef4444 !important;
             box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.25) !important;
         }
+        .msg-voice-wrap {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            min-width: 220px;
+            max-width: 100%;
+            position: relative;
+        }
+        .msg-voice-audio {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+            overflow: hidden;
+            pointer-events: none;
+        }
+        .msg-voice-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            font-size: 18px;
+            transition: background-color .15s ease;
+            background: var(--voice-btn-bg);
+            color: var(--voice-btn-fg);
+        }
+        .msg-voice-btn:hover { background: var(--voice-btn-bg-hover); }
+        .msg-voice-track {
+            position: relative;
+            flex: 1 1 120px;
+            min-width: 90px;
+            height: 16px;
+            cursor: pointer;
+            touch-action: none;
+        }
+        .msg-voice-track::before {
+            content: '';
+            position: absolute;
+            left: 0; right: 0; top: 50%;
+            transform: translateY(-50%);
+            height: 6px;
+            border-radius: 999px;
+            background: var(--voice-track);
+        }
+        .msg-voice-fill {
+            position: absolute;
+            left: 0; top: 50%;
+            transform: translateY(-50%);
+            height: 6px;
+            border-radius: 999px;
+            width: 0%;
+            background: var(--voice-fill);
+            pointer-events: none;
+        }
+        .msg-voice-time {
+            font-size: 12px;
+            line-height: 1;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+            min-width: 68px;
+            text-align: right;
+            color: var(--voice-time);
+            flex-shrink: 0;
+        }
+        .msg-voice-own {
+            --voice-btn-bg: rgba(255,255,255,0.22);
+            --voice-btn-bg-hover: rgba(255,255,255,0.35);
+            --voice-btn-fg: #ffffff;
+            --voice-track: rgba(255,255,255,0.3);
+            --voice-fill: #ffffff;
+            --voice-time: rgba(255,255,255,0.9);
+        }
+        .msg-voice-other {
+            --voice-btn-bg: rgba(74,90,144,0.12);
+            --voice-btn-bg-hover: rgba(74,90,144,0.22);
+            --voice-btn-fg: #4a5a90;
+            --voice-track: #e5e7eb;
+            --voice-fill: #4a5a90;
+            --voice-time: #64748b;
+        }
+        .mobile-sidebar-logo { display: none; }
+        .sidebar-backdrop { display: none; }
+
+        @media (max-width: 767px) {
+            .mobile-sidebar-logo {
+                display: block;
+                height: 28px;
+                width: auto;
+                object-fit: contain;
+                flex-shrink: 0;
+            }
+
+           #sidebar {
+                position: absolute;
+                top: 0;
+                left: 0;
+                bottom: 0;
+                width: 330px;
+                max-width: 90vw;
+                z-index: 60;
+                transform: translateX(-100%);
+                transition: transform .25s ease !important;
+                display: flex !important;
+                flex-direction: column;
+                box-shadow: 4px 0 24px rgba(15, 23, 42, 0.18);
+            }
+            #sidebar.sidebar-mobile-open {
+                transform: translateX(0);
+            }
+
+            #sidebar.sidebar-hidden {
+                width: 330px !important;
+                min-width: 0 !important;
+                opacity: 1 !important;
+                overflow: visible !important;
+                border-right: 1px solid #cbd5e1 !important;
+            }
+
+            .sidebar-backdrop {
+                position: absolute;
+                inset: 0;
+                z-index: 55;
+                background: rgba(15, 23, 42, 0.45);
+                display: none;
+            }
+            .sidebar-backdrop.visible {
+                display: block;
+            }
+
+            #chatHeader { padding-left: 12px; padding-right: 12px; }
+            #messagesArea { padding: 12px; }
+            #chatFooter { padding-left: 12px; padding-right: 12px; }
+            .stankin-corner-logo { display: none !important; }
+            #sidebar > .bg-header {
+                padding-left: 12px !important;
+                padding-right: 12px !important;
+                gap: 8px;
+            }
+            .mobile-sidebar-logo {
+                height: 22px;
+                width: auto;
+                object-fit: contain;
+                flex-shrink: 0;
+            }
+            .sidebar-title {
+                font-size: 16px !important;
+                letter-spacing: 0 !important;
+            }
+            #createGroupBtn {
+                background-color: rgba(255, 255, 255, 0.9) !important;
+                border: 1px solid #cbd5e1;
+                flex-shrink: 0;
+                z-index: 2;
+            }
+        }
     </style>
 </head>
 <body class="font-sans h-screen flex items-center justify-center text-text-main bg-body">
@@ -76,10 +237,11 @@
     <div class="flex-1 flex overflow-hidden min-h-0">
 
         <aside id="sidebar" class="sidebar-transition w-72 bg-bg-sidebar flex flex-col border-r border-[#cbd5e1]
-                          transition-all duration-300 max-md:hidden shrink-0">
+                          transition-all duration-300 shrink-0">
 
             <div class="bg-header text-white p-5 flex items-center justify-between h-20 shrink-0 overflow-hidden">
                 <div class="flex items-center gap-2 min-w-0">
+                    <img src="assets/logo-stankin.png" alt="СТАНКИН" class="mobile-sidebar-logo">
                     <span id="wsStatusDot" class="ws-dot poor" title="Подключение..."></span>
                     <span class="text-lg font-bold tracking-wider text-[#1e293b] whitespace-nowrap shrink-0">Список групп</span>
                 </div>
@@ -115,6 +277,7 @@
                 </div>
             </div>
         </aside>
+        <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
 
         <main class="flex-1 flex flex-col bg-bg-chat relative shadow-[-1.5px_0_0_0_#cbd5e1] min-w-0">
 

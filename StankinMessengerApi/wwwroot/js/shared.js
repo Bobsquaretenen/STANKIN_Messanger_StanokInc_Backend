@@ -307,6 +307,10 @@ export async function selectChat(id) {
 
     await loadMessages(id, { scrollToBottom: true });
 
+    if (window.matchMedia('(max-width: 767px)').matches) {
+        window.__closeMobileSidebar?.();
+    }
+
     if (onChatSelectedHook) onChatSelectedHook(chat);
 }
 
@@ -559,28 +563,61 @@ function renderMessageContent(bubble, m, isOwn) {
 
     if (type === 'voice' && mediaUrl) {
         const wrap = document.createElement('div');
-        wrap.className = 'msg-voice-wrap';
+        wrap.className = `msg-voice-wrap ${isOwn ? 'msg-voice-own' : 'msg-voice-other'}`;
 
         const icon = document.createElement('i');
         icon.className = 'ph-fill ph-microphone text-xl shrink-0';
+
         const audio = document.createElement('audio');
         audio.src = mediaUrl;
-        audio.controls = true;
         audio.preload = 'metadata';
+        audio.className = 'msg-voice-audio';
 
-        // Исправление Chrome MediaRecorder WebM (где duration === Infinity и отображается 0:00 до перемотки)
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'msg-voice-btn';
+        playBtn.title = 'Воспроизвести';
+        playBtn.innerHTML = '<i class="ph-fill ph-play"></i>';
+
+        const track = document.createElement('div');
+        track.className = 'msg-voice-track';
+        const fill = document.createElement('div');
+        fill.className = 'msg-voice-fill';
+        track.appendChild(fill);
+
+        const timeSpan = document.createElement('span');
+        timeSpan.className = 'msg-voice-time';
+
+        function getDuration() {
+            if (Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+            if (typeof m.durationSec === 'number' && m.durationSec > 0) return m.durationSec;
+            return 0;
+        }
+
+        function updateProgress() {
+            const dur = getDuration();
+            const cur = audio.currentTime || 0;
+            const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+            fill.style.width = pct + '%';
+            const curStr = formatDuration(cur);
+            const durStr = formatDuration(dur);
+            timeSpan.textContent = dur > 0 ? `${curStr} / ${durStr}` : curStr;
+        }
+
         audio.addEventListener('loadedmetadata', () => {
             if (audio.duration === Infinity || Number.isNaN(audio.duration)) {
                 const onDur = () => {
                     audio.removeEventListener('timeupdate', onDur);
                     audio.currentTime = 0;
+                    updateProgress();
                 };
                 audio.addEventListener('timeupdate', onDur);
                 try { audio.currentTime = 1e101; } catch {}
+            } else {
+                updateProgress();
             }
         });
 
-        // Резервная загрузка через авторизованный Blob, если браузеру не удалось проиграть поток напрямую
         let retriedViaBlob = false;
         audio.addEventListener('error', async () => {
             if (retriedViaBlob || !m.fileUrl) return;
@@ -595,15 +632,82 @@ function renderMessageContent(bubble, m, isOwn) {
             } catch {}
         });
 
+        let isDragging = false;
+
+        function seekFromClientX(clientX) {
+            const rect = track.getBoundingClientRect();
+            if (!rect.width) return;
+            const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+            const dur = getDuration();
+            if (dur > 0) {
+                audio.currentTime = ratio * dur;
+                updateProgress();
+            }
+        }
+
+        playBtn.addEventListener('click', async () => {
+            if (!audio.paused) {
+                audio.pause();
+                return;
+            }
+            if (audio.ended) audio.currentTime = 0;
+            try {
+                await audio.play();
+            } catch (err) {
+                console.error('Voice play error:', err);
+                try {
+                    const res = await rawApiFetch(m.fileUrl);
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    const blob = await res.blob();
+                    audio.src = URL.createObjectURL(blob);
+                    audio.load();
+                    await audio.play();
+                } catch (e2) {
+                    console.error('Voice blob fallback error:', e2);
+                    showToast('Не удалось воспроизвести голосовое сообщение', 'error');
+                }
+            }
+        });
+
+        audio.addEventListener('play', () => {
+            playBtn.innerHTML = '<i class="ph-fill ph-pause"></i>';
+            playBtn.title = 'Пауза';
+        });
+        audio.addEventListener('pause', () => {
+            playBtn.innerHTML = '<i class="ph-fill ph-play"></i>';
+            playBtn.title = 'Воспроизвести';
+        });
+        audio.addEventListener('ended', () => {
+            playBtn.innerHTML = '<i class="ph-fill ph-play"></i>';
+            updateProgress();
+        });
+        audio.addEventListener('timeupdate', () => {
+            if (!isDragging) updateProgress();
+        });
+        audio.addEventListener('durationchange', updateProgress);
+
+        track.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            isDragging = true;
+            try { track.setPointerCapture(e.pointerId); } catch {}
+            seekFromClientX(e.clientX);
+        });
+        track.addEventListener('pointermove', (e) => {
+            if (!isDragging) return;
+            seekFromClientX(e.clientX);
+        });
+        track.addEventListener('pointerup', (e) => {
+            isDragging = false;
+            try { track.releasePointerCapture(e.pointerId); } catch {}
+        });
+        track.addEventListener('pointercancel', () => { isDragging = false; });
+
         wrap.appendChild(icon);
+        wrap.appendChild(playBtn);
+        wrap.appendChild(track);
+        wrap.appendChild(timeSpan);
         wrap.appendChild(audio);
 
-        if (typeof m.durationSec === 'number' && m.durationSec > 0) {
-            const durSpan = document.createElement('span');
-            durSpan.className = 'msg-voice-dur';
-            durSpan.textContent = formatDuration(m.durationSec);
-            wrap.appendChild(durSpan);
-        }
         bubble.appendChild(wrap);
         return;
     }
@@ -1317,14 +1421,41 @@ export function setupSharedChatHandlers() {
     if (searchInput) searchInput.addEventListener('input', e => handleGlobalSearch(e.target.value));
 
     if (toggleSidebar) {
+        const sb = $('#sidebar');
+        const backdrop = $('#sidebarBackdrop');
+        const isMobile = () => window.matchMedia('(max-width: 767px)').matches;
+
+        const closeMobileSidebar = () => {
+            sb?.classList.remove('sidebar-mobile-open');
+            backdrop?.classList.remove('visible');
+        };
+        const openMobileSidebar = () => {
+            sb?.classList.add('sidebar-mobile-open');
+            backdrop?.classList.add('visible');
+        };
+
         toggleSidebar.addEventListener('click', () => {
-            const sb = $('#sidebar');
+            if (!sb) return;
+            if (isMobile()) {
+                if (sb.classList.contains('sidebar-mobile-open')) closeMobileSidebar();
+                else openMobileSidebar();
+                return;
+            }
             sb.classList.toggle('sidebar-hidden');
             localStorage.setItem('sidebarHidden', String(sb.classList.contains('sidebar-hidden')));
         });
-        if (localStorage.getItem('sidebarHidden') === 'true') {
-            $('#sidebar')?.classList.add('sidebar-hidden');
+
+        backdrop?.addEventListener('click', closeMobileSidebar);
+
+        if (!isMobile() && localStorage.getItem('sidebarHidden') === 'true') {
+            sb?.classList.add('sidebar-hidden');
         }
+
+        window.addEventListener('resize', () => {
+            if (!isMobile()) closeMobileSidebar();
+        });
+
+        window.__closeMobileSidebar = closeMobileSidebar;
     }
 
     if (attachBtn && attachMenu) {

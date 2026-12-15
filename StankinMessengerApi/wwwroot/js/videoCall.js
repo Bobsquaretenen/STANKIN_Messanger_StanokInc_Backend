@@ -1,12 +1,13 @@
 import { WsClient, applyConnectionDot } from './wsClient.js';
 import { apiFetch } from './auth.js';
 
-const ICE_CONFIG = {
-    iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' }
-    ]
-};
+const ICE_SERVERS = [
+  { urls: "stun:stun.relay.metered.ca:80" },
+  { urls: "turn:global.relay.metered.ca:80", username: "a1bd896c70c1c0f28077382d", credential: "fIip4k85qk99J23C" },
+  { urls: "turn:global.relay.metered.ca:80?transport=tcp", username: "a1bd896c70c1c0f28077382d", credential: "fIip4k85qk99J23C" },
+  { urls: "turn:global.relay.metered.ca:443", username: "a1bd896c70c1c0f28077382d", credential: "fIip4k85qk99J23C" },
+  { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "a1bd896c70c1c0f28077382d", credential: "fIip4k85qk99J23C" },
+];
 
 function getInitials(name) {
     const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
@@ -339,7 +340,7 @@ export class VideoCallManager {
         if (peer.userId && this.user && peer.userId === this.user.idUser) return null;
         if (this.peers.has(peer.connectionId)) return this.peers.get(peer.connectionId);
 
-        const pc = new RTCPeerConnection(ICE_CONFIG);
+        const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
         const remoteStream = new MediaStream();
         const tileParts = this.createPeerTile(peer, remoteStream);
 

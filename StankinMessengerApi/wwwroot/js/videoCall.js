@@ -3,10 +3,10 @@ import { apiFetch } from './auth.js';
 
 const ICE_SERVERS = [
   { urls: "stun:stun.relay.metered.ca:80" },
-  { urls: "turn:global.relay.metered.ca:80", username: "667e206e6b3b49c4d499283c", credential: "/0cyLiU2bL3eBMNL" },
-  { urls: "turn:global.relay.metered.ca:80?transport=tcp", username: "667e206e6b3b49c4d499283", credential: "/0cyLiU2bL3eBMNL" },
-  { urls: "turn:global.relay.metered.ca:443", username: "667e206e6b3b49c4d499283c", credential: "/0cyLiU2bL3eBMNL" },
-  { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "667e206e6b3b49c4d499283c", credential: "/0cyLiU2bL3eBMNL" },
+  { urls: "turn:global.relay.metered.ca:80", username: "a1bd896c70c1c0f28077382d", credential: "fIip4k85qk99J23C" },
+  { urls: "turn:global.relay.metered.ca:80?transport=tcp", username: "a1bd896c70c1c0f28077382d", credential: "fIip4k85qk99J23C" },
+  { urls: "turn:global.relay.metered.ca:443", username: "a1bd896c70c1c0f28077382d", credential: "fIip4k85qk99J23C" },
+  { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "a1bd896c70c1c0f28077382d", credential: "fIip4k85qk99J23C" },
 ];
 
 function getInitials(name) {

@@ -13,6 +13,8 @@ RUN dotnet publish StankinMessengerApi/StankinMessengerApi.csproj -c Release -o 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
+RUN apt-get update && apt-get install -y libgssapi-krb5-2
+
 COPY --from=build /app/publish .
 RUN mkdir -p /app/uploads
 
